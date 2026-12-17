@@ -531,7 +531,7 @@ cv.addEventListener('pointerup',()=>{if(DRAG&&DRAG.moved)commit();DRAG=null});
 /* ---------- playback ---------- */
 let lastNow=0,activeClip=null,onEnd=null;
 function syncVideo(force){
-  const o=clipAt(T);if(!o)return;const s=SRC[o.c.src];if(!s||s.kind!=='video')return;const el=s.el,sp0=o.c.speed||1,target=Math.min(srcT(o,T)+((PLAYING&&!o.c.rev&&!(o.c.hold>0))?VLEAD*sp0:0),(s.dur||1e9)-.02),sp=o.c.speed||1,vv=S.vidVol/100*((o.c.vol==null?100:o.c.vol)/100);
+  const o=clipAt(T);if(!o)return;const s=SRC[o.c.src];if(!s||s.kind!=='video')return;const el=s.el,sp0=o.c.speed||1,target=Math.min(srcT(o,T)+((PLAYING&&!o.c.rev&&!(o.c.hold>0))?VLEAD*sp0:0),(s.dur||1e9)-.02),sp=o.c.speed||1,vv=S.vidVol/100*((window.volKf?window.volKf(o):(o.c.vol==null?100:o.c.vol))/100);
   if(s.gain)s.gain.gain.value=(o.c.mute||o.c.ul||s.silent)?0:vv;else{el.muted=!!(o.c.mute||o.c.ul||s.silent);el.volume=clamp(vv,0,1)}
   for(const k in SRC){const x=SRC[k];if(x.kind==='video'&&x!==s&&!x.ov&&!x.el.paused)x.el.pause()}
   if(PLAYING&&!o.c.rev&&!(o.c.hold>0)){const dr=el.currentTime-target,rate=clamp(sp,.1,4);
@@ -4111,6 +4111,320 @@ function build(){var L=total(),w=words();if(!L)return;
 document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-kin]");
  if(t){setOn(!on());renderPanel();return}
  var m=e.target.closest&&e.target.closest("[data-rk='make']");if(m&&on())setTimeout(build,0)});
+})();
+
+</script>
+<script>
+/* ===== Manual tools: Cutout (text behind subject) and Frame nudge (cuts, transitions) ===== */
+(function(){
+"use strict";
+var CUT={armed:false,drawing:false,pts:[]},N=48;
+function E(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function fr(){return 1/(S.fps||30)}
+/* ---------- Cutout geometry ---------- */
+function resample(pts){var P=pts.slice(),i,a=0;
+ for(i=0;i<P.length;i++){var q=P[(i+1)%P.length];a+=P[i][0]*q[1]-q[0]*P[i][1]}
+ if(a<0)P.reverse();
+ var ti=0;P.forEach(function(p,j){if(p[1]<P[ti][1])ti=j});P=P.slice(ti).concat(P.slice(0,ti));
+ var cum=[0],tot=0;for(i=0;i<P.length;i++){var b=P[(i+1)%P.length];tot+=Math.hypot(b[0]-P[i][0],b[1]-P[i][1]);cum.push(tot)}
+ var out=[],j=0;for(i=0;i<N;i++){var d=tot*i/N;while(j<P.length-1&&cum[j+1]<d)j++;var u=(d-cum[j])/Math.max(1e-9,cum[j+1]-cum[j]),p0=P[j],p1=P[(j+1)%P.length];out.push([+(p0[0]+(p1[0]-p0[0])*u).toFixed(4),+(p0[1]+(p1[1]-p0[1])*u).toFixed(4)])}
+ return out}
+function poly(cut,lt){var k=cut.kf;if(k.length===1||lt<=k[0].t)return k[0].p;if(lt>=k[k.length-1].t)return k[k.length-1].p;
+ for(var i=0;i<k.length-1;i++)if(lt<=k[i+1].t){var u=(lt-k[i].t)/Math.max(1e-6,k[i+1].t-k[i].t);return k[i].p.map(function(p,j){var q=k[i+1].p[j];return[p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u]})}
+ return k[k.length-1].p}
+function path(P,close){cx.beginPath();P.forEach(function(p,i){if(i)cx.lineTo(p[0]*RW,p[1]*RH);else cx.moveTo(p[0]*RW,p[1]*RH)});if(close)cx.closePath()}
+/* redraw the subject on top of the "behind" texts, clipped to the outline */
+function subject(){var o=clipAt(T);if(!o||!o.c.cut||!o.c.cut.kf||!o.c.cut.kf.length)return;
+ if(!(S.texts||[]).some(function(t){return t.behind&&T>=t.start&&T<=t.end}))return;
+ var tr=o.c.tr;if(tr&&tr.dur>0&&T-o.s<tr.dur)return;
+ var s=withFx(frameFor(o),o.c.fx);if(!s||!(s.kind==="demo"||s.kind==="still"||(s.el&&s.el.readyState>=2)))return;
+ cx.save();path(poly(o.c.cut,T-o.s),true);cx.clip();paintFrame(s,clipPaint(o,s));cx.restore()}
+var _dtp=drawTextsPass;drawTextsPass=function(b){var r=_dtp.apply(this,arguments);if(b===true){try{subject()}catch(e){}}return r};
+function outline(){var P=null,o;if(CUT.drawing&&CUT.pts.length>1)P=CUT.pts;else{o=clipAt(T);if(o&&o.c.cut&&o.c.cut.kf&&o.c.cut.kf.length)P=poly(o.c.cut,T-o.s)}
+ if(!P)return;cx.save();cx.lineWidth=Math.max(2,RH/360);cx.strokeStyle="#1ccfe4";cx.setLineDash([8,6]);path(P,!CUT.drawing);cx.stroke();cx.restore()}
+var _draw=draw;draw=function(){var r=_draw.apply(this,arguments);try{if(!EXPORTING&&TOOL==="cutout")outline()}catch(e){}return r};
+/* drawing on the preview */
+var bx=document.getElementById("box");
+function pos(e){var r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
+bx.addEventListener("pointerdown",function(e){if(TOOL!=="cutout"||!CUT.armed)return;e.preventDefault();e.stopImmediatePropagation();CUT.drawing=true;CUT.pts=[pos(e)];try{bx.setPointerCapture(e.pointerId)}catch(x){}draw()},true);
+bx.addEventListener("pointermove",function(e){if(!CUT.drawing)return;e.stopImmediatePropagation();var p=pos(e),l=CUT.pts[CUT.pts.length-1];if(Math.hypot(p[0]-l[0],p[1]-l[1])>.006){CUT.pts.push(p);draw()}},true);
+bx.addEventListener("pointerup",function(e){if(!CUT.drawing)return;e.stopImmediatePropagation();CUT.drawing=false;var o=clipAt(T);
+ if(!o||CUT.pts.length<8){toast("Draw a full loop around the subject");CUT.pts=[];draw();return}
+ var c=o.c,lt=+(T-o.s).toFixed(3);c.cut=c.cut||{kf:[]};c.cut.kf=c.cut.kf.filter(function(k){return Math.abs(k.t-lt)>.05});c.cut.kf.push({t:lt,p:resample(CUT.pts)});c.cut.kf.sort(function(a,b){return a.t-b.t});
+ CUT.armed=false;CUT.pts=[];commit();renderPanel();draw();toast("Outline saved at "+lt.toFixed(1)+"s")},true);
+bx.style.touchAction="auto";
+/* ---------- Frame nudge ---------- */
+function nearest(){var L=layout(),b=null,i;for(i=0;i<L.length-1;i++){var d=Math.abs(L[i].e-T);if(!b||d<b.d)b={i:i,t:L[i].e,d:d}}return b}
+function roll(n){var m=nearest();if(!m){toast("Add at least two clips to move a cut");return}
+ var L=layout(),a=L[m.i].c,b=L[m.i+1].c,sa=SRC[a.src],sb=SRC[b.src],d=n*fr();
+ if(!sa||!sb||sa.kind==="still"||sb.kind==="still"||a.hold>0||b.hold>0||a.rev||b.rev){toast("Cut nudging works on normal video clips");return}
+ var pa=a.speed||1,pb=b.speed||1,na=a.out+d*pa,nb=b.in+d*pb;
+ if(na>(sa.dur||na+1)-.02||na<a.in+.1||nb<0||nb>b.out-.1){toast("No more footage there to move the cut");return}
+ a.out=+na.toFixed(4);b.in=+nb.toFixed(4);commit();seek(Math.max(0,m.t+d));renderPanel();toast("Cut moved "+(n>0?"+":"")+n+" frame"+(Math.abs(n)>1?"s":""))}
+function trn(n){var m=nearest();if(!m)return;var b=layout()[m.i+1].c;if(!b.tr||!(b.tr.dur>0)){toast("No transition on this cut. Add one in the Transitions tool");return}
+ b.tr.dur=+Math.max(.05,Math.min(2,b.tr.dur+n*fr())).toFixed(3);commit();draw();renderPanel()}
+function step(n){seek(Math.max(0,Math.min(total(),T+n*fr())));if(TOOL==="nudge")renderPanel()}
+/* ---------- Panels ---------- */
+function cutHtml(){var o=clipAt(T),c=o&&o.c,kf=c&&c.cut&&c.cut.kf||[],n=kf.length,h="<div class='lab note'>Draw around a person or object so text can sit behind it. A steady shot gives the cleanest result. If the subject moves, scrub the playhead and draw again at other moments: the outline blends between them.</div>";
+ if(!c)return h+"<div class='lab note'>Add a clip first.</div>";
+ h+="<div class='row wrap'><button class='btn go' data-cu='draw'>"+(CUT.armed?"Now drag around the subject":"Draw outline here")+"</button><button class='btn' data-cu='undo'"+(n?"":" disabled")+">Delete outline here</button><button class='btn' data-cu='clear'"+(n?"":" disabled")+">Remove cutout</button></div>";
+ h+="<div class='lab note'>"+(n?n+" outline"+(n>1?"s":"")+" on this clip, at "+kf.map(function(k){return k.t.toFixed(1)+"s"}).join(", "):"No outline on this clip yet.")+"</div><div class='lab'>Send text behind the subject</div>";
+ var tx=(S.texts||[]).slice(0,12);
+ h+=tx.length?"<div class='row wrap'>"+tx.map(function(t){return"<button class='btn"+(t.behind?" on":"")+"' data-cu='tb:"+E(t.id)+"'>"+E(String(t.txt).slice(0,18))+(t.behind?" (behind)":"")+"</button>"}).join("")+"</div><div class='lab note'>The subject covers the text only inside your outline.</div>":"<div class='lab note'>Add a text in the Text tool first, then come back and send it behind.</div>";
+ return h}
+function nudgeHtml(){var m=nearest(),f=Math.round(T/fr()),b=function(k,n,l){return"<button class='btn' data-nd='"+k+":"+n+"'>"+l+"</button>"};
+ var h="<div class='lab'>Playhead</div><div class='row wrap'>"+b("step",-10,"\u221210 f")+b("step",-1,"\u22121 f")+b("step",1,"+1 f")+b("step",10,"+10 f")+"</div><div class='lab note'>Frame "+f+" at "+T.toFixed(3)+"s</div>";
+ if(!m)return h+"<div class='lab note'>Add at least two clips to nudge a cut.</div>";
+ var L=layout(),nb=L[m.i+1].c,hasT=nb.tr&&nb.tr.dur>0;
+ h+="<div class='lab'>Cut between clip "+(m.i+1)+" and "+(m.i+2)+" at "+m.t.toFixed(2)+"s</div><div class='row wrap'>"+b("roll",-5,"\u22125 f")+b("roll",-1,"\u22121 f")+b("roll",1,"+1 f")+b("roll",5,"+5 f")+"</div><div class='lab note'>Moves the cut earlier or later and keeps the total length the same. It uses footage on both sides, so there must be spare footage.</div>";
+ h+="<div class='lab'>Transition into clip "+(m.i+2)+"</div>"+(hasT?"<div class='row wrap'>"+b("trn",-1,"\u22121 f")+b("trn",1,"+1 f")+b("trn",-5,"\u22125 f")+b("trn",5,"+5 f")+"</div><div class='lab note'>Length now "+nb.tr.dur.toFixed(3)+"s</div>":"<div class='lab note'>No transition on this cut. Add one in the Transitions tool.</div>");
+ return h}
+IC.cutout='<path d="M12 3a4 4 0 0 1 4 4c0 2-1 3-2 4l4 9H6l4-9c-1-1-2-2-2-4a4 4 0 0 1 4-4z" stroke-dasharray="2.5 2"/>';
+IC.nudge='<path d="M8 6l-5 6 5 6M16 6l5 6-5 6M12 5v14"/>';
+TOOLS.push(["cutout","Cutout","cutout"],["nudge","Frame nudge","nudge"]);TITLES.cutout="Cutout: text behind subject";TITLES.nudge="Frame nudge";
+$("#tools").innerHTML=TOOLS.map(function(t){return"<button class='tool"+(t[3]?" hot":"")+"' data-tool='"+t[0]+"'>"+ic(t[2],22)+"<span>"+t[1]+"</span></button>"}).join("");
+var _rp=renderPanel;renderPanel=function(){if(TOOL==="cutout"){$("#pBody").innerHTML=cutHtml();return}if(TOOL==="nudge"){$("#pBody").innerHTML=nudgeHtml();return}if(CUT.armed&&TOOL!=="cutout")CUT.armed=false;return _rp.apply(this,arguments)};
+document.addEventListener("click",function(e){var c=e.target.closest&&e.target.closest("[data-cu]"),n=e.target.closest&&e.target.closest("[data-nd]"),o,a;
+ if(c){a=c.getAttribute("data-cu");o=clipAt(T);
+  if(a==="draw"){if(!o){toast("Add a clip first");return}CUT.armed=!CUT.armed;bx.style.touchAction=CUT.armed?"none":"auto";renderPanel();if(CUT.armed)toast("Drag around the subject on the preview")}
+  else if(a==="undo"&&o&&o.c.cut){var lt=T-o.s,k=o.c.cut.kf,bi=0;k.forEach(function(x,i){if(Math.abs(x.t-lt)<Math.abs(k[bi].t-lt))bi=i});k.splice(bi,1);if(!k.length)o.c.cut=null;commit();renderPanel();draw()}
+  else if(a==="clear"&&o){o.c.cut=null;commit();renderPanel();draw();toast("Cutout removed")}
+  else if(a.indexOf("tb:")===0){var t=(S.texts||[]).find(function(x){return String(x.id)===a.slice(3)});if(t){t.behind=!t.behind;commit();renderPanel();draw()}}
+  return}
+ if(n){a=n.getAttribute("data-nd").split(":");var v=+a[1];if(a[0]==="step")step(v);else if(a[0]==="roll")roll(v);else if(a[0]==="trn")trn(v)}});
+})();
+
+</script>
+<script>
+/* ===== Quick edit add-ons: more fonts, exact trim, copy/paste effects ===== */
+(function(){
+"use strict";
+var NEW=[["Sans","Poppins"],["Sans","Roboto"],["Sans","Open Sans"],["Sans","Lato"],["Sans","Nunito"],["Sans","Raleway"],["Sans","Work Sans"],["Serif","Merriweather"],["Serif","Lora"],["Serif","DM Serif Display"],["Serif","Abril Fatface"],["Cinematic","Staatliches"],["Cinematic","League Gothic"],["Cinematic","Teko"],["Cinematic","Archivo Black"],["Display","Alfa Slab One"],["Display","Lilita One"],["Display","Black Ops One"],["Display","Fredoka"],["Gaming","Bungee"],["Gaming","Silkscreen"],["Anime","Dela Gothic One"],["Script","Dancing Script"],["Script","Caveat"],["Script","Lobster"],["Script","Satisfy"],["Script","Great Vibes"],["Mono","JetBrains Mono"],["Mono","Space Mono"]];
+var have=FONT_LIB.map(function(f){return f[1]});
+NEW.forEach(function(f){if(have.indexOf(f[1])<0)FONT_LIB.push(f)});
+for(var i=0;i<NEW.length;i+=5){(function(grp){var lk=document.createElement("link");lk.rel="stylesheet";lk.href="https://fonts.googleapis.com/css2?"+grp.map(function(f){return"family="+f[1].replace(/ /g,"+")}).join("&")+"&display=swap";
+ lk.onload=function(){grp.forEach(function(f){try{document.fonts.load('40px "'+f[1]+'"')}catch(e){}});setTimeout(function(){try{draw()}catch(e){}},350)};document.head.appendChild(lk)})(NEW.slice(i,i+5))}
+/* ---- exact trim + copy/paste effects, inside the Frame nudge panel ---- */
+var CLIP=null,BL=["id","src","in","out","speed","mute","vol","man","hold","rev","lk","link","aud","aid","name"];
+function cur(){var o=clipAt(T);if(!o)return null;var L=layout(),r=L.filter(function(x){return x.c===o.c})[0];return r?{c:o.c,s:r.s,e:r.e}:null}
+function parse(v){v=String(v).trim();if(!v)return NaN;var m=v.match(/^f(\d+)$/i);if(m)return +m[1]/(S.fps||30);if(v.indexOf(":")>=0){var p=v.split(":").map(Number);return p.length===2?p[0]*60+p[1]:NaN}return parseFloat(v)}
+function f3(x){return (+x).toFixed(3)}
+function html(){var r=cur();if(!r)return"";var c=r.c,sd=SRC[c.src]&&SRC[c.src].dur;
+ return"<div class='lab'>Exact trim (clip at the playhead)</div><div class='lab note'>Source in "+f3(c.in)+"s, out "+f3(c.out)+"s"+(sd?" of "+f3(sd)+"s":"")+". Type seconds (12.5), minutes and seconds (1:12.5) or frames (f120).</div><div class='row wrap'><input type='text' id='qtIn' value='"+f3(c.in)+"' aria-label='In' style='width:38%'><input type='text' id='qtOut' value='"+f3(c.out)+"' aria-label='Out' style='width:38%'><button class='btn go' data-qt='apply'>Set</button></div><div class='row wrap'><button class='btn' data-qt='head'>Trim start to playhead</button><button class='btn' data-qt='tail'>Trim end to playhead</button></div>"
+ +"<div class='lab'>Copy and paste effects</div><div class='row wrap'><button class='btn' data-qt='copy'>Copy effects</button><button class='btn'"+(CLIP?"":" disabled")+" data-qt='paste'>Paste to this clip</button><button class='btn'"+(CLIP?"":" disabled")+" data-qt='pasteall'>Paste to all clips</button></div><div class='lab note'>Copies the clip's look, animation and transition settings. Timing, speed and volume are not copied. Effects the target already has stay unless the copy replaces them.</div>"}
+var _rp=renderPanel;renderPanel=function(){var x=_rp.apply(this,arguments);if(TOOL==="nudge"){var b=document.getElementById("pBody");if(b&&!b.querySelector("[data-qt]"))b.insertAdjacentHTML("beforeend",html())}return x};
+function paste(c){Object.keys(CLIP).forEach(function(k){c[k]=JSON.parse(JSON.stringify(CLIP[k]))})}
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-qt]");if(!b)return;var a=b.getAttribute("data-qt"),r=cur();
+ if(a==="pasteall"&&CLIP){S.clips.forEach(paste);commit();draw();toast("Effects pasted to "+S.clips.length+" clips");return}
+ if(!r){toast("Put the playhead on a clip");return}
+ var c=r.c,sa=SRC[c.src],sp=c.speed||1;
+ if(a==="copy"){var o={};Object.keys(c).forEach(function(k){if(BL.indexOf(k)<0&&k[0]!=="_")o[k]=JSON.parse(JSON.stringify(c[k]))});CLIP=o;renderPanel();toast("Copied "+Object.keys(o).length+" effect settings");return}
+ if(a==="paste"&&CLIP){paste(c);commit();draw();toast("Effects pasted");return}
+ if(c.rev||(sa&&sa.kind==="still")){toast("Exact trim works on normal video clips");return}
+ var ni=c.in,no=c.out;
+ if(a==="apply"){ni=parse(document.getElementById("qtIn").value);no=parse(document.getElementById("qtOut").value)}
+ else if(a==="head")ni=c.in+(T-r.s)*sp;
+ else if(a==="tail")no=c.out-(r.e-T)*sp;
+ else return;
+ if(isNaN(ni)||isNaN(no)){toast("Type a time like 12.5 or 1:12.5");return}
+ if(ni<0||(sa&&sa.dur&&no>sa.dur+.001)||no-ni<.1){toast("That range is not possible for this clip");return}
+ c.in=+ni.toFixed(4);c.out=+no.toFixed(4);commit();if(a==="head")seek(r.s);renderPanel();draw();toast("Trim set: "+f3(c.in)+"s to "+f3(c.out)+"s")});
+})();
+
+</script>
+<script>
+/* ===== Pro add-ons: adjustment layers, before/after compare, transition presets, named markers ===== */
+(function(){
+"use strict";
+function E(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function tf(x){x=Math.max(0,x);return Math.floor(x/60)+":"+(x%60).toFixed(1).padStart(4,"0")}
+var AL={sel:null};
+/* ---------- Adjustment layers ---------- */
+function filt(l){var f=fxFilter({br:l.br||0,co:l.co||0,sa:l.sa||0}),p=[];if(f)p.push(f);if(l.hue)p.push("hue-rotate("+l.hue+"deg)");if(l.bl)p.push("blur("+l.bl+"px)");return p.join(" ")}
+var tc=document.createElement("canvas");
+function applyAdj(){var L=S.adjl||[];for(var i=0;i<L.length;i++){var l=L[i];if(T<l.start||T>l.end)continue;var f=filt(l);if(!f)continue;
+ var src=cx.canvas;tc.width=src.width;tc.height=src.height;tc.getContext("2d").drawImage(src,0,0);
+ cx.save();cx.globalAlpha=(l.op==null?100:l.op)/100;cx.filter=f;cx.drawImage(tc,0,0,RW,RH);cx.restore()}}
+var _dtp=drawTextsPass;drawTextsPass=function(b){if(b===true){try{applyAdj()}catch(e){}}return _dtp.apply(this,arguments)};
+function cur(){return(S.adjl||[]).filter(function(l){return l.id===AL.sel})[0]||null}
+var SL=[["br","Brightness",-60,60],["co","Contrast",-60,60],["sa","Saturation",-100,100],["hue","Hue shift",-180,180],["bl","Blur",0,12],["op","Strength",0,100]];
+function alHtml(){var L=S.adjl||[],l=cur(),h="<div class='lab note'>An adjustment layer applies one look to every clip underneath it, for as long as it lasts. Set its start and end with the playhead.</div><div class='row wrap'><button class='btn go' data-al='add'>Add layer at playhead</button></div>";
+ if(L.length)h+="<div class='lab'>Layers</div><div class='row wrap'>"+L.map(function(x,i){return"<button class='btn"+(x.id===AL.sel?" on":"")+"' data-al='sel:"+E(x.id)+"'>Layer "+(i+1)+" \u00B7 "+tf(x.start)+"\u2013"+tf(x.end)+"</button>"}).join("")+"</div>";
+ if(l){h+="<div class='lab'>Look for this layer</div>"+SL.map(function(s){var v=l[s[0]]!=null?l[s[0]]:(s[0]==="op"?100:0);return"<div class='lab note' style='margin-bottom:2px'>"+s[1]+": <span data-alv='"+s[0]+"'>"+v+"</span></div><input type='range' data-alr='"+s[0]+"' min='"+s[2]+"' max='"+s[3]+"' value='"+v+"' style='width:100%'>"}).join("")
+  +"<div class='row wrap' style='margin-top:10px'><button class='btn' data-al='start'>Start = playhead</button><button class='btn' data-al='end'>End = playhead</button><button class='btn' data-al='del'>Delete layer</button></div>"}
+ return h}
+/* ---------- Transition presets ---------- */
+function presets(){try{return JSON.parse(localStorage.getItem("shanks_trp")||"[]")}catch(e){return[]}}
+function savePresets(p){try{localStorage.setItem("shanks_trp",JSON.stringify(p))}catch(e){}}
+function cutClip(){var L=layout(),b=null,i;for(i=0;i<L.length-1;i++){var d=Math.abs(L[i].e-T);if(!b||d<b.d)b={d:d,c:L[i+1].c,n:i+2}}return b}
+function tpHtml(){var p=presets(),h="<div class='lab'>My transition presets</div><div class='row wrap'><input type='text' id='tpName' placeholder='Preset name' style='flex:1 1 120px'><button class='btn go' data-tp='save'>Save this cut's transition</button></div>";
+ h+=p.length?p.map(function(x,i){return"<div class='row wrap' style='margin-top:6px'><span style='flex:1 1 90px'>"+E(x.name)+"</span><button class='btn' data-tp='ap:"+i+"'>This cut</button><button class='btn' data-tp='all:"+i+"'>All cuts</button><button class='btn' data-tp='rm:"+i+"'>\u00D7</button></div>"}).join(""):"<div class='lab note'>Set a transition on a cut with the playhead next to it, then save it here to reuse it.</div>";
+ return h}
+/* ---------- Named markers ---------- */
+function mkHtml(){var N=S.markNames||{},k=Object.keys(N).sort(function(a,b){return a-b}),h="<div class='lab'>Named markers</div><div class='row wrap'><input type='text' id='mkName' placeholder='e.g. Drop, Chorus, Cut here' style='flex:1 1 120px'><button class='btn go' data-mk='add'>Name marker at playhead</button></div>";
+ h+=k.length?"<div class='row wrap' style='margin-top:6px'>"+k.map(function(t){return"<button class='btn' data-mk='go:"+t+"'>"+E(N[t])+" \u00B7 "+tf(+t)+"</button><button class='btn' data-mk='rm:"+t+"'>\u00D7</button>"}).join("")+"</div>":"<div class='lab note'>Name a marker to find a beat, cut or moment quickly. It also snaps like the beat markers.</div>";
+ return h}
+/* ---------- Panels ---------- */
+IC.adjl='<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18M9 5v14"/>';
+TOOLS.push(["adjl","Adjust layer","adjl"]);TITLES.adjl="Adjustment layer";
+$("#tools").innerHTML=TOOLS.map(function(t){return"<button class='tool"+(t[3]?" hot":"")+"' data-tool='"+t[0]+"'>"+ic(t[2],22)+"<span>"+t[1]+"</span></button>"}).join("");
+var _rp=renderPanel;renderPanel=function(){if(TOOL==="adjl"){$("#pBody").innerHTML=alHtml();return}
+ var r=_rp.apply(this,arguments),b=document.getElementById("pBody");
+ if(b){if(TOOL==="trans"&&!b.querySelector("[data-tp]"))b.insertAdjacentHTML("beforeend",tpHtml());
+  if(b.querySelector("[data-bm='add']")&&!b.querySelector("[data-mk]"))b.insertAdjacentHTML("beforeend",mkHtml())}
+ return r};
+document.addEventListener("input",function(e){var t=e.target,k=t&&t.getAttribute&&t.getAttribute("data-alr");if(!k)return;var l=cur();if(!l)return;l[k]=+t.value;var sp=document.querySelector("[data-alv='"+k+"']");if(sp)sp.textContent=t.value;draw()});
+document.addEventListener("change",function(e){if(e.target&&e.target.getAttribute&&e.target.getAttribute("data-alr"))commit()});
+document.addEventListener("click",function(e){var el=e.target.closest&&e.target.closest("[data-al],[data-tp],[data-mk]");if(!el)return;
+ var al=el.getAttribute("data-al"),tp=el.getAttribute("data-tp"),mk=el.getAttribute("data-mk");
+ if(al){var l=cur();S.adjl=S.adjl||[];
+  if(al==="add"){if(!total()){toast("Add a video first");return}var n={id:nid(),start:+T.toFixed(2),end:+Math.min(total(),T+3).toFixed(2),br:0,co:8,sa:12,hue:0,bl:0,op:100};S.adjl.push(n);AL.sel=n.id}
+  else if(al.indexOf("sel:")===0)AL.sel=al.slice(4);
+  else if(l&&al==="start")l.start=+Math.min(T,l.end-.1).toFixed(2);
+  else if(l&&al==="end")l.end=+Math.max(T,l.start+.1).toFixed(2);
+  else if(l&&al==="del"){S.adjl=S.adjl.filter(function(x){return x!==l});AL.sel=null}
+  commit();renderPanel();draw();return}
+ if(tp){var P=presets(),parts=tp.split(":"),a=parts[0],i=+parts[1];
+  if(a==="save"){var c=cutClip(),nm=(document.getElementById("tpName").value||"").trim();if(!c||!c.c.tr||!(c.c.tr.dur>0)){toast("Put the playhead by a cut that has a transition");return}P.push({name:nm||"Preset "+(P.length+1),tr:JSON.parse(JSON.stringify(c.c.tr))});savePresets(P);renderPanel();toast("Transition saved")}
+  else if(a==="ap"){var c2=cutClip();if(c2&&P[i]){c2.c.tr=JSON.parse(JSON.stringify(P[i].tr));commit();draw();toast("Applied to the cut before clip "+c2.n)}}
+  else if(a==="all"&&P[i]){var L=layout();for(var j=1;j<L.length;j++)L[j].c.tr=JSON.parse(JSON.stringify(P[i].tr));commit();draw();toast("Applied to all cuts")}
+  else if(a==="rm"){P.splice(i,1);savePresets(P);renderPanel()}
+  return}
+ if(mk){var q=mk.split(":"),m=q[0];S.markNames=S.markNames||{};
+  if(m==="add"){var nm2=(document.getElementById("mkName").value||"").trim()||"Marker",key=T.toFixed(2);S.markNames[key]=nm2;S.beatMarks=S.beatMarks||[];if(S.beatMarks.indexOf(+key)<0){S.beatMarks.push(+key);S.beatMarks.sort(function(a,b){return a-b})}commit();renderPanel()}
+  else if(m==="go")seek(+q[1]);
+  else if(m==="rm"){delete S.markNames[q[1]];commit();renderPanel()}}});
+/* ---------- Before / after compare ---------- */
+var BA={on:false,pos:.5,c:null},bx=document.getElementById("box");
+var btn=document.createElement("button");btn.id="baBtn";btn.textContent="Compare";btn.setAttribute("aria-label","Before and after");
+btn.style.cssText="position:absolute;left:8px;top:8px;z-index:6;min-height:30px;padding:0 12px;border-radius:15px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.55);color:#fff;font:600 12px Inter,sans-serif;cursor:pointer";
+if(getComputedStyle(bx).position==="static")bx.style.position="relative";bx.appendChild(btn);
+btn.addEventListener("click",function(ev){ev.stopPropagation();BA.on=!BA.on;btn.style.background=BA.on?"#1ccfe4":"rgba(0,0,0,.55)";btn.style.color=BA.on?"#04252b":"#fff";draw()});
+btn.addEventListener("pointerdown",function(ev){ev.stopPropagation()});
+var _d=draw;draw=function(){var r=_d.apply(this,arguments);if(!BA.on||EXPORTING)return r;
+ try{var W=RW,H=RH,off=BA.c||(BA.c=document.createElement("canvas"));off.width=W;off.height=H;var oc=off.getContext("2d"),keep=S,S2=JSON.parse(JSON.stringify(S));
+  S2.texts=[];S2.caps=[];S2.ovs=[];S2.adjl=[];S2.fil="none";Object.keys(S2.adj||{}).forEach(function(k){S2.adj[k]=0});S2.clips.forEach(function(c){c.fx=null;c.mask=null;c.tr=null;c.anim=null;c.kf=null});
+  S=S2;try{withCtx(oc,W,H,function(){_d()})}finally{S=keep}
+  var x=BA.pos*W;cx.save();cx.beginPath();cx.rect(0,0,x,H);cx.clip();cx.drawImage(off,0,0);cx.restore();
+  cx.save();cx.fillStyle="#fff";cx.fillRect(x-1,0,2,H);var fs=Math.round(H/38);cx.font="600 "+fs+"px Inter,sans-serif";cx.fillStyle="rgba(0,0,0,.6)";cx.fillRect(10,H-fs*2,fs*4.6,fs*1.5);cx.fillRect(W-fs*3.6-10,H-fs*2,fs*3.6,fs*1.5);cx.fillStyle="#fff";cx.fillText("Original",16,H-fs*.8);cx.fillText("Edited",W-fs*3.6-4,H-fs*.8);cx.restore()}catch(e){}
+ return r};
+function setPos(e){var r=cv.getBoundingClientRect();BA.pos=Math.max(.02,Math.min(.98,(e.clientX-r.left)/r.width));draw()}
+var drag=false;
+bx.addEventListener("pointerdown",function(e){if(!BA.on||e.target===btn)return;e.preventDefault();e.stopImmediatePropagation();drag=true;try{bx.setPointerCapture(e.pointerId)}catch(x){}setPos(e)},true);
+bx.addEventListener("pointermove",function(e){if(!drag)return;e.stopImmediatePropagation();setPos(e)},true);
+bx.addEventListener("pointerup",function(e){if(drag){drag=false;e.stopImmediatePropagation()}},true);
+})();
+
+</script>
+<script>
+/* ===== Timeline pro: drag text and stickers, multi-select, track locks, volume keyframes ===== */
+(function(){
+"use strict";
+var MS={on:false,ids:{}},VK={v:100},CD=null,SW=false,lastT=0;
+function lk(){S.locks=S.locks||{};return S.locks}
+function say(m){var n=Date.now();if(n-lastT>900){lastT=n;toast(m)}}
+function lockedKey(t){var el=t.closest&&t.closest(".clip,.atrk,.chip,.ovc");if(!el)return null;var c=el.classList,k=c.contains("clip")?"video":c.contains("atrk")?"audio":c.contains("ovc")?"ovl":c.contains("chip")?(c.contains("t")?"text":"stickers"):null;return k&&lk()[k]?k:null}
+var NAMES={video:"Video",audio:"Audio",text:"Text",stickers:"Sticker",ovl:"Overlay"};
+function mark(){var L=lk();
+ tlin.querySelectorAll(".clip").forEach(function(el){el.classList.toggle("msel",!!MS.ids[el.dataset.id]);el.classList.toggle("locked",!!L.video);var cc=S.clips.filter(function(x){return x.id===el.dataset.id})[0],g=cc&&cc.grp,gb=el.querySelector(".gbar");if(g){if(!gb){gb=document.createElement("i");gb.className="gbar";el.appendChild(gb)}var hh=0;for(var q=0;q<g.length;q++)hh=(hh*31+g.charCodeAt(q))%360;gb.style.background="hsl("+hh+",80%,60%)"}else if(gb)gb.remove()});
+ tlin.querySelectorAll(".atrk").forEach(function(el){el.classList.toggle("locked",!!L.audio)});
+ tlin.querySelectorAll(".chip.t").forEach(function(el){el.classList.toggle("locked",!!L.text)});
+ tlin.querySelectorAll(".chip.s").forEach(function(el){el.classList.toggle("locked",!!L.stickers)});
+ tlin.querySelectorAll(".ovc").forEach(function(el){el.classList.toggle("locked",!!L.ovl)})}
+var _rt=renderTL;renderTL=function(){var r=_rt.apply(this,arguments);try{mark()}catch(e){}return r};
+var st=document.createElement("style");st.textContent=".clip.msel{outline:3px solid #ffb02e;outline-offset:-3px}.locked{opacity:.5;filter:grayscale(.7)}.gbar{position:absolute;left:0;right:0;top:0;height:5px;pointer-events:none;z-index:3}.chip{cursor:grab;touch-action:none}.chip.t::before,.chip.t::after,.chip.s::before,.chip.s::after{content:'';position:absolute;top:7px;bottom:7px;width:3px;border-radius:2px;background:rgba(255,255,255,.5)}.chip.t::before,.chip.s::before{left:3px}.chip.t::after,.chip.s::after{right:3px}";document.head.appendChild(st);
+/* ----- lock + multi-select interception (runs before the editor's own handlers) ----- */
+tlin.addEventListener("pointerdown",function(e){var k=lockedKey(e.target);if(k){e.stopImmediatePropagation();e.preventDefault();say(NAMES[k]+" track is locked")}},true);
+tlin.addEventListener("click",function(e){
+ if(SW){SW=false;e.stopImmediatePropagation();e.preventDefault();return}
+ var k=lockedKey(e.target);if(k){e.stopImmediatePropagation();e.preventDefault();say(NAMES[k]+" track is locked");return}
+ var cl=MS.on&&e.target.closest&&e.target.closest(".clip");
+ if(cl){e.stopImmediatePropagation();e.preventDefault();var id=cl.dataset.id,cc=S.clips.filter(function(x){return x.id===id})[0],gp=cc&&cc.grp,on=!MS.ids[id];S.clips.forEach(function(x){if(x.id===id||(gp&&x.grp===gp)){if(on)MS.ids[x.id]=1;else delete MS.ids[x.id]}});mark();if(TOOL==="tlpro")renderPanel()}},true);
+/* ----- drag and resize text / sticker chips ----- */
+tlin.addEventListener("pointerdown",function(e){var ch=e.target.closest&&e.target.closest(".chip");if(!ch||e.button>0||ch.classList.contains("locked"))return;
+ var it=(ch.dataset.k==="text"?S.texts:S.stickers).filter(function(x){return x.id===ch.dataset.id})[0];if(!it)return;
+ var r=ch.getBoundingClientRect();CD={it:it,ch:ch,mode:e.clientX-r.left<12?"l":(r.right-e.clientX<12?"r":"m"),x:e.clientX,s:it.start,e:it.end,moved:false};try{ch.setPointerCapture(e.pointerId)}catch(x){}});
+tlin.addEventListener("pointermove",function(e){if(!CD)return;var d=(e.clientX-CD.x)/PPS;if(Math.abs(e.clientX-CD.x)>4)CD.moved=true;if(!CD.moved)return;
+ var it=CD.it,tot=Math.max(total(),CD.e),len=CD.e-CD.s,pts=[T],L=layout(),i;for(i=0;i<L.length;i++){pts.push(L[i].s,L[i].e)}
+ function snap(v){var b=v,bd=8/PPS;pts.forEach(function(p){if(Math.abs(p-v)<bd){bd=Math.abs(p-v);b=p}});return b}
+ if(CD.mode==="m"){var s=Math.max(0,CD.s+d),s2=snap(s),e2=snap(s+len);s=Math.abs(s2-s)<=Math.abs(e2-(s+len))?s2:e2-len;it.start=+Math.max(0,s).toFixed(3);it.end=+(it.start+len).toFixed(3)}
+ else if(CD.mode==="l")it.start=+Math.max(0,Math.min(CD.e-.2,snap(CD.s+d))).toFixed(3);
+ else it.end=+Math.max(CD.s+.2,Math.min(tot,snap(CD.e+d))).toFixed(3);
+ CD.ch.style.left=it.start*PPS+"px";CD.ch.style.width=Math.max(24,(it.end-it.start)*PPS)+"px"});
+tlin.addEventListener("pointerup",function(){if(!CD)return;var m=CD.moved;CD=null;if(m){SW=true;commit();draw()}});
+tlin.addEventListener("pointercancel",function(){CD=null});
+/* ----- multi-select actions ----- */
+function chosen(){return S.clips.filter(function(c){return MS.ids[c.id]})}
+function act(a){var C=chosen(),L=lk();
+ if(a==="mode"){MS.on=!MS.on;if(!MS.on)MS.ids={};mark();renderPanel();return}
+ if(a==="all"){S.clips.forEach(function(c){MS.ids[c.id]=1});MS.on=true;mark();renderPanel();return}
+ if(a==="none"){MS.ids={};mark();renderPanel();return}
+ if(!C.length){toast("Tap clips on the timeline first");return}
+ if(L.video){toast("Video track is locked");return}
+ if(a==="del"){C.slice().reverse().forEach(function(c){var o=layout().filter(function(x){return x.c===c})[0],len=clipLen(c);S.clips.splice(S.clips.indexOf(c),1);if(o)shiftTracks(o.s+len,-len)});MS.ids={};commit();toast(C.length+" clip"+(C.length>1?"s":"")+" deleted")}
+ else if(a==="left"){for(var i=1;i<S.clips.length;i++)if(MS.ids[S.clips[i].id]&&!MS.ids[S.clips[i-1].id]){var t=S.clips[i];S.clips[i]=S.clips[i-1];S.clips[i-1]=t}commit()}
+ else if(a==="right"){for(var j=S.clips.length-2;j>=0;j--)if(MS.ids[S.clips[j].id]&&!MS.ids[S.clips[j+1].id]){var u=S.clips[j];S.clips[j]=S.clips[j+1];S.clips[j+1]=u}commit()}
+ else if(a==="group"){if(C.length<2){toast("Select at least two clips to group");return}var gid="g"+Date.now().toString(36);C.forEach(function(c){c.grp=gid});commit();toast("Grouped "+C.length+" clips")}
+ else if(a==="ungroup"){C.forEach(function(c){delete c.grp});commit();toast("Ungrouped")}
+ else if(a==="mute"){var all=C.every(function(c){return c.mute});C.forEach(function(c){c.mute=!all});commit()}
+ else if(a.indexOf("spd:")===0){var v=+a.slice(4);C.forEach(function(c){if(!(c.hold>0))c.speed=v});commit()}
+ mark();if(TOOL==="tlpro")renderPanel()}
+/* ----- volume keyframes ----- */
+window.volKf=function(o){var c=o.c,base=c.vol==null?100:c.vol,k=c.vkf;if(!k||!k.length)return base;var t=T-o.s;if(t<=k[0].t)return k[0].v;if(t>=k[k.length-1].t)return k[k.length-1].v;
+ for(var i=0;i<k.length-1;i++)if(t<=k[i+1].t){var u=(t-k[i].t)/Math.max(1e-6,k[i+1].t-k[i].t);return k[i].v+(k[i+1].v-k[i].v)*u}return base};
+function cur(){var o=clipAt(T);if(!o)return null;var r=layout().filter(function(x){return x.c===o.c})[0];return r?{c:o.c,s:r.s}:null}
+function vk(a){var r=cur();if(!r){toast("Put the playhead on a clip");return}var c=r.c,lt=+(T-r.s).toFixed(3);
+ if(a==="add"){c.vkf=(c.vkf||[]).filter(function(k){return Math.abs(k.t-lt)>.05});c.vkf.push({t:lt,v:Math.round(VK.v)});c.vkf.sort(function(x,y){return x.t-y.t});toast("Volume keyframe added")}
+ else if(a==="clr"){c.vkf=null}
+ else if(a.indexOf("rm:")===0){c.vkf.splice(+a.slice(3),1);if(!c.vkf.length)c.vkf=null}
+ commit();renderPanel()}
+/* ----- panel ----- */
+function tf(x){return Math.floor(x/60)+":"+(x%60).toFixed(1).padStart(4,"0")}
+function html(){var L=lk(),n=chosen().length,r=cur(),b=function(k,l,on,dis){return"<button class='btn"+(on?" on":"")+"' data-tp2='"+k+"'"+(dis?" disabled":"")+">"+l+"</button>"},h="";
+ h+="<div class='lab'>Select several clips</div><div class='row wrap'>"+b("mode",MS.on?"Selecting: tap clips":"Start selecting",MS.on)+b("all","All")+b("none","None")+"</div><div class='lab note'>"+n+" clip"+(n===1?"":"s")+" selected. Tap clips on the timeline to add or remove them. Selected clips get an orange outline.</div>";
+ h+="<div class='row wrap'>"+b("group","Group")+b("ungroup","Ungroup")+b("del","Delete")+b("left","Move earlier")+b("right","Move later")+b("mute","Mute / unmute")+"</div><div class='lab note'>Grouped clips show a coloured bar on top. Selecting one selects the whole group, so deleting, moving, muting and speed changes apply to all of them.</div><div class='row wrap' style='margin-top:6px'>"+b("spd:0.5","0.5\u00D7")+b("spd:1","1\u00D7")+b("spd:2","2\u00D7")+"</div>";
+ h+="<div class='lab'>Lock tracks</div><div class='row wrap'>"+["video","audio","text","stickers","ovl"].map(function(k){return"<button class='btn"+(L[k]?" on":"")+"' data-lk='"+k+"'>"+NAMES[k]+(L[k]?": locked":"")+"</button>"}).join("")+"</div><div class='lab note'>A locked track cannot be dragged, trimmed or selected on the timeline.</div>";
+ h+="<div class='lab'>Volume keyframes (clip at the playhead)</div>";
+ if(!r)return h+"<div class='lab note'>Put the playhead on a clip.</div>";
+ VK.v=Math.round(window.volKf({c:r.c,s:r.s}));var k=r.c.vkf||[];
+ h+="<div class='lab note' style='margin-bottom:2px'>Volume to set: <span id='vkV'>"+VK.v+"</span>%</div><input type='range' id='vkR' min='0' max='100' value='"+VK.v+"' style='width:100%'><div class='row wrap' style='margin-top:8px'><button class='btn go' data-vk='add'>Keyframe at playhead</button><button class='btn'"+(k.length?"":" disabled")+" data-vk='clr'>Clear all</button></div>";
+ h+=k.length?"<div class='row wrap' style='margin-top:6px'>"+k.map(function(x,i){return"<button class='btn' data-vk='rm:"+i+"'>"+tf(x.t)+" \u2192 "+x.v+"% \u00D7</button>"}).join("")+"</div>":"<div class='lab note'>Move the playhead, set the volume, then add a keyframe. Add more at other moments to fade the sound up and down.</div>";
+ return h}
+IC.tlpro='<rect x="3" y="6" width="8" height="5" rx="1"/><rect x="13" y="6" width="8" height="5" rx="1"/><rect x="3" y="14" width="18" height="5" rx="1"/>';
+TOOLS.push(["tlpro","Timeline pro","tlpro"]);TITLES.tlpro="Select, lock and volume";
+$("#tools").innerHTML=TOOLS.map(function(t){return"<button class='tool"+(t[3]?" hot":"")+"' data-tool='"+t[0]+"'>"+ic(t[2],22)+"<span>"+t[1]+"</span></button>"}).join("");
+var _rp=renderPanel;renderPanel=function(){if(TOOL==="tlpro"){$("#pBody").innerHTML=html();return}return _rp.apply(this,arguments)};
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-tp2],[data-lk],[data-vk]");if(!t)return;
+ if(t.hasAttribute("data-tp2")){act(t.getAttribute("data-tp2"))}
+ else if(t.hasAttribute("data-lk")){var k=t.getAttribute("data-lk");lk()[k]=lk()[k]?0:1;commit();mark();renderPanel()}
+ else vk(t.getAttribute("data-vk"))});
+document.addEventListener("input",function(e){if(e.target&&e.target.id==="vkR"){VK.v=+e.target.value;var s=document.getElementById("vkV");if(s)s.textContent=VK.v}});
+})();
+
+</script>
+<script>
+/* ===== Audio ducking: the music drops while a voiceover plays ===== */
+(function(){
+"use strict";
+var ducked=false;
+function E(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function D(){S.duck=S.duck||{on:false,amt:12,vo:{}};return S.duck}
+function isVo(tr){var d=D();if(d.vo&&d.vo[tr.id]!=null)return !!d.vo[tr.id];return /voice|\bvo\b|narrat|speech|record|dialog/i.test(tr.name||"")}
+function tick(){var d=S.duck;if(!AC||!MUS||!d||!d.on){if(ducked&&AC&&MUS){MUS.gain.cancelScheduledValues(AC.currentTime);MUS.gain.value=S.vol/100;ducked=false}return}
+ var act=false;if(PLAYING)(S.tracks||[]).forEach(function(tr){if(isVo(tr)&&!tr.mute&&T>=tr.start&&T<=tr.start+tr.len)act=true});
+ var base=S.vol/100;
+ if(PLAYING){MUS.gain.setTargetAtTime(base*(act?Math.pow(10,-(d.amt||12)/20):1),AC.currentTime,act?.12:.45);ducked=true}
+ else if(ducked){MUS.gain.cancelScheduledValues(AC.currentTime);MUS.gain.value=base;ducked=false}}
+setInterval(function(){try{tick()}catch(e){}},60);
+function html(){var d=D(),L=S.tracks||[];
+ return"<div class='lab'>Audio ducking</div><div class='row wrap'><button class='btn"+(d.on?" on":"")+"' data-dk='tog'>"+(d.on?"Ducking: on":"Ducking: off")+"</button></div><div class='lab note' style='margin-bottom:2px'>Music drops by <span id='dkV'>"+d.amt+"</span> dB while a voiceover plays</div><input type='range' id='dkR' min='3' max='30' value='"+d.amt+"' style='width:100%'><div class='lab'>Which audio tracks are voiceovers?</div>"
+ +(L.length?"<div class='row wrap'>"+L.map(function(tr){var v=isVo(tr);return"<button class='btn"+(v?" on":"")+"' data-dk='vo:"+E(tr.id)+"'>"+E(tr.name||"Track")+(v?" (voice)":"")+"</button>"}).join("")+"</div><div class='lab note'>It lowers the song from the Beat sync tool, in the preview and in the export. Other audio tracks are not lowered.</div>":"<div class='lab note'>Add a voiceover or audio track first.</div>")}
+var _rp=renderPanel;renderPanel=function(){var r=_rp.apply(this,arguments);if(TOOL==="tlpro"){var b=document.getElementById("pBody");if(b&&!b.querySelector("[data-dk]"))b.insertAdjacentHTML("beforeend",html())}return r};
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-dk]");if(!t)return;var a=t.getAttribute("data-dk"),d=D();
+ if(a==="tog")d.on=!d.on;else if(a.indexOf("vo:")===0){var id=a.slice(3),tr=(S.tracks||[]).filter(function(x){return String(x.id)===id})[0];if(tr)d.vo[id]=isVo(tr)?0:1}
+ commit();renderPanel()});
+document.addEventListener("input",function(e){if(e.target&&e.target.id==="dkR"){D().amt=+e.target.value;var s=document.getElementById("dkV");if(s)s.textContent=e.target.value}});
+document.addEventListener("change",function(e){if(e.target&&e.target.id==="dkR")commit()});
 })();
 
 </script>
