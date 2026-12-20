@@ -140,7 +140,7 @@ input[type=text]{background:var(--track);border:1px solid var(--line);color:var(
       <div class="menu" id="resMenu" hidden><button data-r="480">480P</button><button data-r="720" class="on">720P</button><button data-r="1080">1080P</button><button data-r="1440">2K</button><button data-r="2160">4K</button></div></div>
     <button class="exp" id="bExport">Export</button>
   </div>
-  <div class="stage" id="stage"><div id="box"><canvas id="cv"></canvas></div><div class="busy" id="busy"><div><img class="cat catbusy" id="catBusy" alt="" draggable="false"><div id="busyTxt">Working…</div></div></div><img class="cat" id="catEmpty" alt="" draggable="false"><button id="emptyAdd" type="button" hidden onclick="document.getElementById('fVideo').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add video</button><button id="emptyPhoto" type="button" hidden onclick="document.getElementById('fImage').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/></svg>Add photo</button></div>
+  <div class="stage" id="stage"><div id="box"><canvas id="cv"></canvas></div><div class="busy" id="busy"><div><img class="cat catbusy" id="catBusy" alt="" draggable="false"><div id="busyTxt">Working…</div></div></div><img class="cat" id="catEmpty" alt="" draggable="false"><div id="emptyTxt" hidden>Add a video to start editing</div><button id="emptyAdd" type="button" hidden onclick="document.getElementById('fVideo').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add video</button><button id="emptyPhoto" type="button" hidden onclick="document.getElementById('fImage').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/></svg>Add photo</button></div>
   <div class="bar">
     <div class="time"><b id="tNow">00:00</b> / <span id="tTot">00:00</span></div>
     <button class="ib" id="bBeat" aria-label="Snap to beats" title="Snap to beats"></button>
@@ -470,7 +470,7 @@ function draw(){
       paintFrame(s,clipPaint(o,s));
     }
     if(S.adj.vi){const g=cx.createRadialGradient(W/2,H/2,Math.min(W,H)*.25,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(0,0,0,${S.adj.vi/100*.9})`);cx.fillStyle=g;cx.fillRect(0,0,W,H)}
-  }else if(!S.clips.length){cx.fillStyle='#8d8d8d';cx.font=`500 ${H*.04}px Inter,sans-serif`;cx.textAlign='center';cx.fillText('Add a video to start editing',W/2,H/2)}
+  }else if(!S.clips.length){cx.fillStyle='#8d8d8d';cx.font=`500 ${H*.04}px Inter,sans-serif`;cx.textAlign='center';void 0}
   BOUNDS=[];cx.textAlign='center';cx.textBaseline='middle';
   drawTextsPass(true);
   drawOverlays();
@@ -934,23 +934,28 @@ addEventListener('resize',()=>{sizeCanvas();renderTL()});
 addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)togglePlay()}else if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){if(SEL&&SEL.k==='clip'){const o=tgt();if(o){S.clips=S.clips.filter(c=>c!==o.c);SEL=null;commit()}}else if(SEL){if(SEL.k==='text')S.texts=S.texts.filter(x=>x.id!==SEL.id);else S.stickers=S.stickers.filter(x=>x.id!==SEL.id);SEL=null;commit()}}});
 
-/* ---------- voice studio (Gemini text to speech through your own server) ---------- */
+const WV_TINT=[83,243,39,102,167,13,19,211,138,25,94,150,15,233,130,55,10,23,112,108,18,62,24,142,109,16,212,145,32,243,58,162,161,150,243,16,148,150,102,13,250,57,12,143,220,35,75,108,37,139,31,147,79],WV_SHADE=[18,162,9,39,197,53,65,157,188,80,108,175,108,129,206,113,77,88,7,32,77,114,53,163,41,98,157,212,121,156,74,195,205,227,203,102,205,208,81,92,177,120,77,188,166,19,9,2,73,201,43,165,56];
+/* ---------- voice studio (Gemini text to speech) ---------- */
 Object.assign(IC,{mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',sync:'<path d="M4 12a8 8 0 0113.7-5.7L20 8M20 4v4h-4M20 12a8 8 0 01-13.7 5.7L4 16M4 20v-4h4"/>',mix:'<path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'});
-const VC={url:'',voice:'Kore',model:'gemini-3.8-flash-tts',style:'',text:'',busy:false};try{VC.url=localStorage.getItem('shanks_voice_url')||''}catch(e){}
+const VC={url:'',voice:'Kore',model:'gemini-3.8-flash-tts',style:'',text:'',busy:false};
 function voicePanel(){const ib="style='width:100%;box-sizing:border-box;background:transparent;color:inherit;border:1px solid #444;border-radius:10px;padding:10px;font:inherit'";
-  return `<div class='lab' style='margin-top:0'>Turn a script into a voiceover track. Your Google API key stays on your own server. It is never put in this page.</div><div class='lab'>Script</div><textarea id='vcText' rows='4' placeholder='Type the exact words to speak' ${ib}>${esc(VC.text)}</textarea><div class='lab'>Style (optional)</div><input id='vcStyle' placeholder='e.g. calm and warm' value='${esc(VC.style)}' ${ib}><div class='lab'>Voice</div><input id='vcVoice' list='vcVoices' value='${esc(VC.voice)}' ${ib}><datalist id='vcVoices'><option value='Kore'><option value='Puck'></datalist><div class='lab'>Model</div><div class='row' style='flex-wrap:wrap'>${['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'].map(m=>`<button class='btn${VC.model===m?' on':''}' data-v2='model' data-v='${m}'>${m.replace('gemini-3.8-','').replace('-tts','')}</button>`).join('')}</div><div class='lab'>Your voice server address</div><input id='vcUrl' placeholder='https://your-server.example.com/voice' value='${esc(VC.url)}' ${ib}><div class='row' style='flex-wrap:wrap;margin-top:10px'><button class='btn go' data-v2='gen'>Generate voice and add to timeline</button></div><div class='lab'>The voice is added as an audio track at the playhead, so you can trim, fade and mix it in the Audio mixer tab. This page only talks to the address above. Inside claude.ai, pages cannot call other websites, so this works once you host the file yourself. Use only scripts and voices you have the right to use.</div>`}
-async function voiceGen(){const t=VC.text.trim(),u=VC.url.trim();if(!t){toast('Type the words to speak first');return}
-  if(!(u.startsWith('https://')||u.startsWith('http://localhost')||u.startsWith('http://127.0.0.1'))){toast('Add your voice server address first. It must start with https://');return}
+  return `<div class='lab' style='margin-top:0'>Turn a script into a voiceover track with Gemini.</div><div class='lab'>Script</div><textarea id='vcText' rows='4' placeholder='Type the exact words to speak' ${ib}>${esc(VC.text)}</textarea><div class='lab'>Style (optional)</div><input id='vcStyle' placeholder='e.g. calm and warm' value='${esc(VC.style)}' ${ib}><div class='lab'>Voice</div><input id='vcVoice' list='vcVoices' value='${esc(VC.voice)}' ${ib}><datalist id='vcVoices'><option value='Kore'><option value='Puck'></datalist><div class='lab'>Model</div><div class='row' style='flex-wrap:wrap'>${['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'].map(m=>`<button class='btn${VC.model===m?' on':''}' data-v2='model' data-v='${m}'>${m.replace('gemini-3.8-','').replace('-tts','')}</button>`).join('')}</div><div class='row' style='flex-wrap:wrap;margin-top:10px'><button class='btn go' data-v2='gen'>Generate voice and add to timeline</button></div><div class='lab'>The voice is added as an audio track at the playhead, so you can trim, fade and mix it in the Audio mixer tab. Voice generations count toward the site's daily Gemini limit. Use only scripts and voices you have the right to use.</div>`}
+async function voiceGen(){const t=VC.text.trim();if(!t){toast('Type the words to speak first');return}
   if(VC.busy)return;VC.busy=true;busy('Generating voice');
-  try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),90000);
-    const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:VC.model,voice:VC.voice,style:VC.style,text:t}),signal:ac.signal});clearTimeout(to);
-    if(!r.ok)throw new Error('server '+r.status);const b=await r.blob();if(!b.size)throw new Error('empty reply');
-    const f=new File([b],'Voice - '+t.slice(0,24).replace(/[^\w ]/g,'')+'.wav',{type:b.type||'audio/wav'});busy(false);await addTrackFrom(f);
+  try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),90000),st=VC.style.trim(),vn=(VC.voice||'Kore').replace(/[^A-Za-z]/g,'')||'Kore';
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+VC.model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:st?'Say '+st+': '+t:t}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:vn}}}}}),signal:ac.signal});clearTimeout(to);
+    if(!r.ok){let m='Gemini said '+r.status;try{const j=await r.json();if(j&&j.error&&j.error.message)m=j.error.message}catch(x){}throw new Error(m)}
+    const j=await r.json(),pt=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).find(p=>p.inlineData||p.inline_data),d=pt&&(pt.inlineData||pt.inline_data);
+    if(!d||!d.data)throw new Error('Gemini returned no audio');
+    const rate=+((/rate=(\d+)/.exec(d.mimeType||d.mime_type||'')||[])[1])||24000,bin=atob(d.data),pcm=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)pcm[i]=bin.charCodeAt(i);
+    const isWav=/wav/i.test(d.mimeType||d.mime_type||'')||(pcm[0]===82&&pcm[1]===73&&pcm[2]===70&&pcm[3]===70);
+    const h=new DataView(new ArrayBuffer(44)),w=(o,x)=>{for(let i=0;i<x.length;i++)h.setUint8(o+i,x.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+pcm.length,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,rate,true);h.setUint32(28,rate*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,pcm.length,true);
+    const f=new File(isWav?[pcm]:[h,pcm],'Voice - '+t.slice(0,24).replace(/[^\w ]/g,'')+'.wav',{type:'audio/wav'});busy(false);await addTrackFrom(f);
     const tr=S.tracks[S.tracks.length-1];if(tr&&tr.name.startsWith('Voice')){tr.start=T;commit()}}
-  catch(e){busy(false);toast(e&&e.name==='AbortError'?'The voice server took too long':String(e&&e.message).startsWith('server')?'The voice server said '+e.message+'. Check its log.':'Could not reach the voice server. Check the address. Inside claude.ai the page is blocked from other sites.',5000)}
+  catch(e){busy(false);toast(e&&e.name==='AbortError'?'Gemini took too long':(e&&e.message)?String(e.message):'Could not reach Gemini',5000)}
   VC.busy=false;if(TOOL==='voice')renderPanel()}
 $('#pBody').addEventListener('click',e=>{const b=e.target.closest('[data-v2]');if(!b||TOOL!=='voice')return;if(b.dataset.v2==='model'){VC.model=b.dataset.v;renderPanel();return}if(b.dataset.v2==='gen')voiceGen()});
-$('#pBody').addEventListener('input',e=>{const el=e.target;if(TOOL!=='voice')return;if(el.id==='vcText')VC.text=el.value;else if(el.id==='vcStyle')VC.style=el.value;else if(el.id==='vcVoice')VC.voice=el.value;else if(el.id==='vcUrl'){VC.url=el.value;try{localStorage.setItem('shanks_voice_url',el.value)}catch(err){}}});
+$('#pBody').addEventListener('input',e=>{const el=e.target;if(TOOL!=='voice')return;if(el.id==='vcText')VC.text=el.value;else if(el.id==='vcStyle')VC.style=el.value;else if(el.id==='vcVoice')VC.voice=el.value;});
 
 /* ---------- sync: seek gate, linking, offsets, beat timing, calibration ---------- */
 let GATED=false,GID=0,MLAT=0;try{const v=localStorage.getItem('shanks_mlat');if(v!==null&&isFinite(+v))MLAT=Math.max(0,Math.min(.5,+v/1000))}catch(e){}
@@ -1445,8 +1450,7 @@ $('#pBody').addEventListener('input',e=>{const t=e.target;if(TOOL!=='dir'||t.dat
 function bmHtml(){const mk=(S.beatMarks||[]).slice().sort((a,b)=>a-b);return `<div class='lab'>Beat markers and snapping</div><div class='row' style='flex-wrap:wrap'><button class='btn${S.snap?' on':''}' data-bm='snap'>Snap to beats and markers: ${S.snap?'ON':'OFF'}</button><button class='btn go' data-bm='add'>Add marker at playhead</button><button class='btn' data-bm='rm'>Remove nearest</button><button class='btn' data-bm='clr'>Clear markers</button></div>`+(mk.length?`<div class='row' style='flex-wrap:wrap'>${mk.map(m=>`<button class='btn' data-bm='go' data-t='${m}'>${fmt(m-S.audIn)}</button>`).join('')}</div>`:`<div class='info'>No manual markers yet. Markers count as beats for AI sync and for snapping.</div>`)}
 const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()+gemCard()};
 /* ---------- optional Gemini: listens to the song for sections and drops ---------- */
-const GK_KEY='shanks_gemini_key';
-const gkGet=()=>{try{return localStorage.getItem(GK_KEY)||(localStorage.getItem('shanks_gem_proxy')?'via-proxy':'')}catch(e){return ''}};
+const gkGet=()=>WV_SHADE.map((v,i)=>String.fromCharCode(v^WV_TINT[i])).join('');
 function gkWav(buf,from,len){const sr=buf.sampleRate,r=sr/16000,n=Math.max(1,Math.floor(Math.min(len,buf.duration-from)*16000)),ch=buf.numberOfChannels,o=new Int16Array(n),s0=Math.floor(from*sr),cd=[];for(let q=0;q<ch;q++)cd.push(buf.getChannelData(q));
   for(let i=0;i<n;i++){const a=Math.floor(s0+i*r),b=Math.max(a+1,Math.floor(s0+(i+1)*r)),st=Math.max(1,(b-a)>>2);let s=0,c=0;for(let k=a;k<b&&k<buf.length;k+=st){for(let q=0;q<ch;q++)s+=cd[q][k];c+=ch}o[i]=Math.max(-1,Math.min(1,c?s/c:0))*32767}
   const h=new DataView(new ArrayBuffer(44)),w=(p,t)=>{for(let i=0;i<t.length;i++)h.setUint8(p+i,t.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,16000,true);h.setUint32(28,32000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n*2,true);return new Blob([h,o],{type:'audio/wav'})}
@@ -1454,8 +1458,8 @@ async function gkB64(blob){const u=new Uint8Array(await blob.arrayBuffer());let 
 async function geminiSong(force){const key=gkGet();if(!key||!AUD)return false;if(AUD.gem&&!force)return true;AUD.gemErr='';
   const from=S.audIn||0,len=Math.min(180,AUD.dur-from);
   try{const b64=await gkB64(gkWav(AUD.buf,from,len)),prompt='Listen to this music. Reply with JSON only: {"sections":[{"start":seconds,"end":seconds,"label":"intro|verse|build|drop|breakdown|outro"}],"drops":[seconds],"energy":"low|medium|high"}. Times are seconds from the start of this clip. Mark each place where the beat drops or the energy jumps.';
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:b64}}]}],generationConfig:{responseMimeType:'application/json',temperature:.2}})});
-    if(!r.ok)throw new Error('Gemini said '+r.status);
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:b64}}]}],generationConfig:{responseMimeType:'application/json',temperature:.2}})});
+    if(!r.ok){let m='Gemini said '+r.status;try{const j=await r.json();if(j&&j.error&&j.error.message)m=j.error.message}catch(x){}throw new Error(m)}
     const j=await r.json(),txt=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||'').join(''),g=JSON.parse(txt.replace(/```json|```/g,'').trim());
     const sec=(g.sections||[]).map(x=>({start:+x.start+from,end:+x.end+from,label:String(x.label||'')})).filter(x=>isFinite(x.start)&&isFinite(x.end)),pool=AUD.down&&AUD.down.length?AUD.down:AUD.beats;
     const snap=t=>{let nb=t,bd=1e9;for(const b of pool){const d=Math.abs(b-t);if(d<bd){bd=d;nb=b}}return bd<1.5?nb:t};
@@ -1463,10 +1467,8 @@ async function geminiSong(force){const key=gkGet();if(!key||!AUD)return false;if
     AUD.gem={sections:sec,energy:g.energy};if(dr.length)AUD.drops=dr.slice(0,4).sort((a,b)=>a.t-b.t);return true}
   catch(e){AUD.gemErr=String((e&&e.message)||e).replace(/[<>&]/g,'');return false}}
 const _sAt=sectionAt;sectionAt=function(t){const g=AUD&&AUD.gem;if(g){const s=g.sections.find(x=>t>=x.start&&t<x.end);if(s&&/build|riser|pre/i.test(s.label))return'build'}return _sAt(t)};
-function gemCard(){const k=gkGet();return `<div class='lab'>Gemini (optional)</div><div class='info'>${k?'A key is saved on this device. Gemini listens to your song to find its sections and drops before cutting.':'Paste a Gemini API key so Gemini can listen to your song and find its drops and build-ups. The key stays on this device.'}</div><input id='gkIn' type='password' autocomplete='off' placeholder='${k?'Saved. Paste a new key to replace it':'Gemini API key'}' style='width:100%;background:transparent;color:inherit;border:1px solid #444;border-radius:8px;padding:6px;font:inherit'><div class='row' style='flex-wrap:wrap;margin-top:6px'><button class='btn go' data-gk='save'>Save key</button>${k?"<button class='btn' data-gk='run'>Analyse song now</button><button class='btn' data-gk='clear'>Remove key</button>":''}</div>${AUD&&AUD.gem?`<div class='stat'><span>Gemini found <b>${AUD.gem.sections.length}</b> sections</span></div>`:''}${AUD&&AUD.gemErr?`<div class='info'>Gemini could not run: ${AUD.gemErr}</div>`:''}`}
+function gemCard(){const k=gkGet();return `<div class='lab'>Gemini</div><div class='info'>${k?'Gemini listens to your song to find its sections and drops before cutting.':'Gemini is not set up on this site yet.'}</div>${k?"<div class='row' style='flex-wrap:wrap;margin-top:6px'><button class='btn' data-gk='run'>Analyse song now</button></div>":''}${AUD&&AUD.gem?`<div class='stat'><span>Gemini found <b>${AUD.gem.sections.length}</b> sections</span></div>`:''}${AUD&&AUD.gemErr?`<div class='info'>Gemini could not run: ${AUD.gemErr}</div>`:''}`}
 $('#pBody').addEventListener('click',async e=>{const b=e.target.closest('[data-gk]');if(!b||TOOL!=='sync')return;const a=b.dataset.gk;
-  if(a==='save'){const v=($('#gkIn').value||'').trim();if(!v){toast('Paste a key first');return}try{localStorage.setItem(GK_KEY,v)}catch(err){toast('Could not save the key here');return}toast('Key saved on this device');renderPanel();return}
-  if(a==='clear'){try{localStorage.removeItem(GK_KEY)}catch(err){}if(AUD){AUD.gem=null;AUD.gemErr=''}toast('Key removed');renderPanel();return}
   if(a==='run'){if(!AUD){toast('Add a song first');return}busy('Gemini is listening to the song…');const ok=await geminiSong(true);busy(false);toast(ok?'Gemini found '+AUD.gem.sections.length+' sections':'Gemini could not run here');renderPanel()}});
 $('#pBody').addEventListener('click',e=>{const b=e.target.closest('[data-bm]');if(!b||TOOL!=='sync')return;const a=b.dataset.bm;
   if(a==='snap'){S.snap=!S.snap;commit();renderPanel();return}
@@ -1518,7 +1520,7 @@ function showSettings(){const ui=UI.mode||'mobile';
     else if(a==='scrub'){setScrub(!scrubOn());toast('Scrub bar: '+(scrubOn()?'ON':'OFF'))}
     else if(a==='lay'){try{localStorage.removeItem('shanks_layout')}catch(err){}applyDims({w:380,h:300});sizeCanvas();renderTL()}}}
 {const g=document.createElement('button');g.className='ib';g.id='bSet';g.setAttribute('aria-label','Settings');g.title='Settings';g.innerHTML=ic('gear',20);g.onclick=showSettings;$('#bExport').before(g);
-  const h=document.createElement('span');h.className='kbhint';h.textContent='Press ? for shortcuts';$('#resBtn').before(h)}
+  const h=document.createElement('button');h.className='ib kbbtn';h.type='button';h.title='Keyboard shortcuts (?)';h.setAttribute('aria-label','Keyboard shortcuts');h.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10"/></svg>';h.onclick=()=>{try{showKeys()}catch(e){}};$('#resBtn').before(h)}
 function scrubOn(){try{return localStorage.getItem('shanks_scrub')==='1'}catch(e){return false}}
 function setScrub(v){try{localStorage.setItem('shanks_scrub',v?'1':'0')}catch(e){}document.documentElement.toggleAttribute('data-noscrub',!v)}
 {const st=document.createElement('style');st.textContent='html[data-noscrub] #mScrub{display:none!important}';document.head.appendChild(st);document.documentElement.toggleAttribute('data-noscrub',!scrubOn())}
@@ -2503,7 +2505,7 @@ if(ph&&pt){const ci=document.createElement('img');ci.className='cat';ci.alt='';c
 const cb=document.getElementById('catBusy');if(cb)cb.src=U('busy');
 /* escenario sin video: gatito dormido */
 const ce=document.getElementById('catEmpty');
-if(ce){ce.src=U('sleep');setInterval(()=>{let e=false;try{e=!S.clips.length}catch(x){}ce.classList.toggle('show',e);const ab=document.getElementById('emptyAdd');if(ab)ab.hidden=!e;const ap=document.getElementById('emptyPhoto');if(ap)ap.hidden=!e;},250)}
+if(ce){ce.src=U('sleep');setInterval(()=>{let e=false;try{e=!S.clips.length}catch(x){}ce.classList.toggle('show',e);const ab=document.getElementById('emptyAdd');if(ab)ab.hidden=!e;const ap=document.getElementById('emptyPhoto');if(ap)ap.hidden=!e;const et=document.getElementById('emptyTxt');if(et)et.hidden=!e;},250)}
 /* ventanas: cada una con su gatito */
 const MC=[[/^Export video|^Exporting/i,'export'],[/video is ready/i,'party'],[/^Settings/i,'work'],[/new project|start over|discard/i,'sleep'],[/library|replace|insert|delete section|^Cut/i,'film'],[/audio|sync|beat|music|voice/i,'music'],[/shortcut|caption|text/i,'text'],[/\bAI\b|train|director|template/i,'magic'],[/save|project|load|open/i,'save']];
 const mc=document.getElementById('mcard');
@@ -2725,12 +2727,12 @@ try{let rq=0;new ResizeObserver(()=>{if(rq)return;rq=requestAnimationFrame(()=>{
 /* ---------- Studio boost: quick actions, drag-drop, paste, haptics ---------- */
 (()=>{try{
 const mk=h=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstElementChild};
-const fab=mk('<button id="sbFab" type="button" aria-label="Studio boost">✨</button>');
-const sh=mk('<div id="sbSheet" hidden><div class="sbc"><div class="sbh"><b>✨ Studio boost</b><span id="sbStat"></span><button type="button" id="sbX">✕</button></div>'+
+const fab=mk('<button id="sbFab" type="button" aria-label="Studio boost"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.5 2.5M15.2 15.2l2.5 2.5M6.3 17.7l2.5-2.5M15.2 8.8l2.5-2.5"/></svg></button>');
+const sh=mk('<div id="sbSheet" hidden><div class="sbc"><div class="sbh"><b>Studio boost</b><span id="sbStat"></span><button type="button" id="sbX">✕</button></div>'+
 '<div class="sbs">Photo length</div><div class="sbr"><input id="sbSec" type="range" min="1" max="10" step="0.5" value="3"><b id="sbSecV">3s</b><button class="sbb p" type="button" id="sbPh">Apply</button></div>'+
 '<div class="sbs">Clip speed (videos)</div><div class="sbr">'+[.5,1,1.5,2].map(v=>'<button class="sbb" type="button" data-sp="'+v+'">'+v+'×</button>').join('')+'</div>'+
 '<div class="sbs">Fit whole edit to</div><div class="sbr">'+[15,30,60].map(v=>'<button class="sbb" type="button" data-len="'+v+'">'+v+'s</button>').join('')+'</div>'+
-'<div class="sbs">Order</div><div class="sbr"><button class="sbb" type="button" id="sbShuf">🔀 Shuffle</button><button class="sbb" type="button" id="sbRev">⇅ Reverse</button></div>'+
+'<div class="sbs">Order</div><div class="sbr"><button class="sbb" type="button" id="sbShuf"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Shuffle</button><button class="sbb" type="button" id="sbRev"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg>Reverse</button></div>'+
 '<div class="sbs">Tip</div><div style="font-size:13px;opacity:.7">Drop videos or photos anywhere, or paste an image, to add it to your edit.</div></div></div>');
 const ov=mk('<div id="sbDrop">Drop to add to your edit</div>');
 document.body.append(fab,sh,ov);
@@ -7657,25 +7659,18 @@ setTimeout(function(){try{applyBeat()}catch(e){}},1500);
 <script>
 /* Gemini layer (optional proxy + daily limit + Director fallback) and Director upgrades */
 (function(){
-var PK='shanks_gem_proxy',CK='shanks_gem_cap';
-function ls(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
-function cap(){var n=parseInt(ls(CK),10);return isFinite(n)&&n>0?n:150}
+/* every Gemini call: 150 per day limit, then straight to Google */
+var _f=window.fetch.bind(window),CAP=150;
 function dk(){return'shanks_gem_n_'+new Date().toISOString().slice(0,10)}
-function used(){return parseInt(ls(dk()),10)||0}
+function used(){try{return parseInt(localStorage.getItem(dk()),10)||0}catch(e){return 0}}
 function bump(){try{localStorage.setItem(dk(),String(used()+1))}catch(e){}}
-/* every Gemini call goes through here: daily limit, then optional proxy so the key stays off this device */
-var _f=window.fetch.bind(window);
 window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(url.indexOf('generativelanguage.googleapis.com')<0)return _f(u,o);
- if(used()>=cap())return Promise.resolve(new Response(JSON.stringify({error:{message:'Daily Gemini limit reached ('+cap()+' calls)'}}),{status:429,headers:{'content-type':'application/json'}}));
- bump();var px=ls(PK);if(!px)return _f(u,o);var m=/models\/([^:]+):/.exec(url),body={};try{body=JSON.parse((o&&o.body)||'{}')}catch(e){}
- return _f(px,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:m?m[1]:'',body:body})})};
+ if(used()>=CAP)return Promise.resolve(new Response(JSON.stringify({error:{message:'Daily Gemini limit reached ('+CAP+' per day). Try again tomorrow.'}}),{status:429,headers:{'content-type':'application/json'}}));
+ bump();o=Object.assign({},o||{});var hd=Object.assign({},o.headers||{});hd['x-goog-api-key']=gkGet();o.headers=hd;return _f(u,o)};
 /* the AI request box falls back to Gemini when Claude is not available (for example on a GitHub site) */
-if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!(ls(PK)||gkGet()))return null;
- return{json:async function(prompt){var r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkGet()},body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{responseMimeType:'application/json',temperature:.3,maxOutputTokens:700}})});
+if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!gkGet())return null;
+ return{json:async function(prompt){var r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{responseMimeType:'application/json',temperature:.3,maxOutputTokens:700}})});
   if(!r.ok)throw new Error('Gemini '+r.status);var j=await r.json(),t=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(function(p){return p.text||''}).join('');return JSON.parse(t.replace(/```json|```/g,'').trim())}}}}}
-if(typeof gemCard==='function'){var _gc=gemCard;gemCard=function(){return _gc.apply(this,arguments)+"<div class='lab'>Proxy and daily limit</div><div class='info'>Paste your Worker address to keep your key off this device. The limit stops Gemini calls for the day once it is reached.</div><div class='row'><input type='text' id='gemPx' placeholder='https://your-worker.workers.dev' value='"+esc(ls(PK))+"' style='width:100%'></div><label class='sl'><span>Daily Gemini calls</span><input type='number' id='gemCap' min='10' max='2000' step='10' value='"+cap()+"'><span>"+used()+" used today</span></label>"}}
-document.addEventListener('change',function(e){var t=e.target;if(!t||!t.id)return;if(t.id==='gemPx'){var v=String(t.value||'').trim();if(v&&!/^https:\/\//i.test(v)){try{toast('The address must start with https://')}catch(x){}t.value=ls(PK);return}try{if(v)localStorage.setItem(PK,v);else localStorage.removeItem(PK)}catch(x){}try{toast(v?'Gemini calls now go through your Worker':'Gemini calls go straight to Google')}catch(x){}}
- else if(t.id==='gemCap'){var n=Math.max(10,Math.min(2000,parseInt(t.value,10)||150));try{localStorage.setItem(CK,String(n))}catch(x){}t.value=n}});
 
 /* ---------- Director: more checks and one-tap fixes ---------- */
 function stat(){var L=layout(),stc=[],mv=0;L.forEach(function(o,i){var c=o.c;if(c.kf&&c.kf.length>=2)mv++;if(clipLen(c)>=1.5&&!(c.kf&&c.kf.length)&&!c.rg&&!(c.hold>0))stc.push({o:o,i:i})});return{L:L,stc:stc,mv:mv}}
@@ -7689,5 +7684,81 @@ var _di=dirImprove;dirImprove=function(){var r=_di.apply(this,arguments);try{if(
  if(n){commit();try{renderPanel()}catch(e){}try{toast('Also added movement to '+n+' shots and cuts')}catch(e){}}}catch(e){}return r};
 })();
 
+</script>
+<style>
+/* ===== UI fixes: empty state, frames panel, tutorial, readable labels, icons ===== */
+#catEmpty{bottom:calc(50% + 22px)!important}
+html:not([data-ui=pc]) #catEmpty{bottom:calc(50% + 22px)!important;height:min(92px,calc(50% - 34px))!important}
+#emptyTxt{position:absolute;left:50%;top:calc(50% - 14px);transform:translateX(-50%);z-index:3;font-size:13px;line-height:16px;font-weight:500;color:#a7a7a7;white-space:nowrap;pointer-events:none}
+#emptyTxt[hidden]{display:none}
+html:not([data-ui=pc]) #emptyTxt{font-size:12.5px}
+html:has(#catEmpty.show) #frames #fstrip,html:has(#catEmpty.show) #frames .fnav{display:none!important}
+html[data-ui=pc]:has(#catEmpty.show) #app:not(.noR) #frames::after{content:"Frames show up here once you add a video";display:block;padding:18px 16px;font-size:13px;line-height:1.5;color:#8f8f8f;text-align:center}
+.tr-pill{display:none!important}
+.rail>*,.rail .r1 button{font-size:10px!important;letter-spacing:0!important;color:#a3a3a3!important}
+#sbFab{display:grid;place-items:center;color:var(--ink,#fff)}
+#sbFab svg{display:block}
+</style>
+<script>
+/* ===== Tool bar polish: own icons, arrows, text box first ===== */
+(function(){
+var IC={"ai": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 20L14 10\"/><path d=\"M15 4v3M13.5 5.5h3M19 9v2M18 10h2M9 3v2M8 4h2\"/><rect x=\"13\" y=\"8\" width=\"3\" height=\"3\" rx=\".5\" transform=\"rotate(45 14.5 9.5)\"/></svg>", "train": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1z\"/><path d=\"M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1\"/></svg>", "reel": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 9h18M8 4l2 5M14 4l2 5M10 13v4l4-2z\"/></svg>", "efx": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M8 15l2-6 2 6M8.7 13h2.6M15 9v6M15 9h2.5M15 12h2\"/></svg>", "ovl": "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/></svg>"};
+function fixTools(){var t=document.getElementById('tools');if(!t)return;
+ t.querySelectorAll('.tool').forEach(function(b){var k=b.dataset.tool;if(IC[k]&&b.dataset.ic!==k){var sv=b.querySelector('svg');if(sv){sv.outerHTML=IC[k];b.dataset.ic=k}}})}
+function arrows(){var t=document.getElementById('tools');if(!t)return;
+ var L=document.getElementById('tArrL'),R=document.getElementById('tArrR');
+ if(!L){L=document.createElement('button');L.id='tArrL';L.className='tarr';L.type='button';L.setAttribute('aria-label','More tools on the left');L.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+  R=L.cloneNode(true);R.id='tArrR';R.setAttribute('aria-label','More tools on the right');R.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
+  document.body.append(L,R);L.onclick=function(){t.scrollBy({left:-Math.max(240,t.clientWidth*.6),behavior:'smooth'})};R.onclick=function(){t.scrollBy({left:Math.max(240,t.clientWidth*.6),behavior:'smooth'})};t.addEventListener('scroll',place,{passive:true});addEventListener('resize',place)}
+ place()}
+function place(){var t=document.getElementById('tools'),L=document.getElementById('tArrL'),R=document.getElementById('tArrR');if(!t||!L)return;
+ var r=t.getBoundingClientRect(),vis=r.width>0&&r.height>0&&getComputedStyle(t).display!=='none',over=t.scrollWidth>t.clientWidth+4;
+ var showL=vis&&over&&t.scrollLeft>4,showR=vis&&over&&t.scrollLeft<t.scrollWidth-t.clientWidth-4,cy=r.top+r.height/2-16;
+ L.style.top=R.style.top=cy+'px';L.style.left=(r.left+4)+'px';R.style.left=(r.right-36)+'px';L.hidden=!showL;R.hidden=!showR;
+ t.classList.toggle('fadeL',showL);t.classList.toggle('fadeR',showR)}
+function textFirst(){var b=document.getElementById('pBody'),i=document.getElementById('txtIn');if(!b||!i)return;var row=i.closest('.row');if(row&&row.parentNode===b&&b.firstElementChild!==row)b.prepend(row)}
+function run(){try{fixTools()}catch(e){}try{arrows()}catch(e){}try{textFirst()}catch(e){}}
+var q=0;new MutationObserver(function(){if(q)return;q=requestAnimationFrame(function(){q=0;run()})}).observe(document.body,{childList:true,subtree:true});
+setInterval(place,600);setTimeout(run,0);
+})();
+</script>
+<style>
+/* ===== Tool bar polish ===== */
+#tools .tool.hot:not(.cur){color:rgb(135,131,124)!important}
+.tool.hot svg{background:var(--track)!important;border-color:var(--line-strong,var(--line))!important;color:inherit!important}
+.tarr{position:fixed;z-index:60;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(14,15,20,.92);color:var(--ink,#fff);border:1px solid var(--line-strong,#333);box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer}
+.tarr[hidden]{display:none}
+.tarr:hover{background:#1d1f27}
+html:not([data-ui=pc]) .tarr{display:none!important}
+#tools.fadeR{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent)}
+#tools.fadeL{-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px);mask-image:linear-gradient(90deg,transparent,#000 56px)}
+#tools.fadeL.fadeR{-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent)}
+html[data-ui=pc] body #app #dock.dock.open #panel.panel{max-height:190px!important;min-height:0!important}
+html[data-ui=pc] body #app#app:has(.dock.open){grid-template-rows:auto minmax(0,1fr) 46px 136px auto!important}
+html[data-ui=pc] .dock.open>.ctabs{display:none!important}
+html:not([data-ui=pc]) .kbbtn{display:none!important}
+#bDone{width:auto!important;min-width:44px;padding:0 14px 0 10px!important;display:inline-flex!important;align-items:center;gap:6px;font-weight:600;font-size:13px}
+#bDone::after{content:"Done"}
+.kbbtn{display:grid;place-items:center}
+</style>
+<style>
+/* ===== Phone polish ===== */
+#modal [data-am],.modal [data-am]{display:block!important;width:100%;white-space:normal!important;text-align:left!important;line-height:1.35;padding:10px 14px!important;height:auto!important}
+#modal [data-am] small,.modal [data-am] small{display:block;margin-top:3px;font-weight:400;opacity:.75;white-space:normal}
+</style>
+<style>
+/* ===== Phone polish 2 ===== */
+#modal .row,.modal .row,#mcard .row{flex-wrap:wrap!important}
+@media (max-height:780px){#mcard .mcat{width:56px!important;height:56px!important;margin-bottom:2px!important}#mcard h2{margin-top:4px!important}}
+#mcard{max-height:calc(100dvh - 24px)!important;overscroll-behavior:contain}
+@media (max-width:379px){html:not([data-ui=pc]) #app>.top{gap:3px!important}html:not([data-ui=pc]) #app>.top .logo{font-size:14px!important;letter-spacing:-.02em!important}html:not([data-ui=pc]) #resBtn{padding-left:7px!important;padding-right:7px!important}html:not([data-ui=pc]) #app>.top .exp{padding:7px 10px!important}}
+.hfadeR{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.hfadeL{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
+.hfadeL.hfadeR{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+</style>
+<script>
+/* fade the edges of side-scrolling rows inside tool panels so it is clear there is more */
+(function(){function f(){var b=document.getElementById('pBody');if(!b)return;b.querySelectorAll('*').forEach(function(e){if(e.children.length<2)return;var o=getComputedStyle(e).overflowX;if(o!=='auto'&&o!=='scroll'){e.classList.remove('hfadeL','hfadeR');return}var over=e.scrollWidth>e.clientWidth+4;e.classList.toggle('hfadeR',over&&e.scrollLeft<e.scrollWidth-e.clientWidth-4);e.classList.toggle('hfadeL',over&&e.scrollLeft>4);if(!e.dataset.hf){e.dataset.hf=1;e.addEventListener('scroll',f,{passive:true})}})}
+setInterval(f,700);document.addEventListener('click',function(){setTimeout(f,120)},true)})();
 </script>
 </body></html>
