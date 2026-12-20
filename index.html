@@ -1443,7 +1443,31 @@ $('#pBody').addEventListener('click',e=>{const b=e.target.closest('[data-nat]');
   else if(a==='undoall'){if(AIS.length){const f=AIS[0];AIS.length=0;const bar=$('#aiBar');if(bar)bar.remove();restoreSnap(f);toast('All AI edits undone')}}});
 $('#pBody').addEventListener('input',e=>{const t=e.target;if(TOOL!=='dir'||t.dataset.nat!=='int')return;NAT.int=+t.value;t.nextElementSibling.textContent=t.value;LSS('shanks_nat',NAT)});
 function bmHtml(){const mk=(S.beatMarks||[]).slice().sort((a,b)=>a-b);return `<div class='lab'>Beat markers and snapping</div><div class='row' style='flex-wrap:wrap'><button class='btn${S.snap?' on':''}' data-bm='snap'>Snap to beats and markers: ${S.snap?'ON':'OFF'}</button><button class='btn go' data-bm='add'>Add marker at playhead</button><button class='btn' data-bm='rm'>Remove nearest</button><button class='btn' data-bm='clr'>Clear markers</button></div>`+(mk.length?`<div class='row' style='flex-wrap:wrap'>${mk.map(m=>`<button class='btn' data-bm='go' data-t='${m}'>${fmt(m-S.audIn)}</button>`).join('')}</div>`:`<div class='info'>No manual markers yet. Markers count as beats for AI sync and for snapping.</div>`)}
-const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()};
+const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()+gemCard()};
+/* ---------- optional Gemini: listens to the song for sections and drops ---------- */
+const GK_KEY='shanks_gemini_key';
+const gkGet=()=>{try{return localStorage.getItem(GK_KEY)||(localStorage.getItem('shanks_gem_proxy')?'via-proxy':'')}catch(e){return ''}};
+function gkWav(buf,from,len){const sr=buf.sampleRate,r=sr/16000,n=Math.max(1,Math.floor(Math.min(len,buf.duration-from)*16000)),ch=buf.numberOfChannels,o=new Int16Array(n),s0=Math.floor(from*sr),cd=[];for(let q=0;q<ch;q++)cd.push(buf.getChannelData(q));
+  for(let i=0;i<n;i++){const a=Math.floor(s0+i*r),b=Math.max(a+1,Math.floor(s0+(i+1)*r)),st=Math.max(1,(b-a)>>2);let s=0,c=0;for(let k=a;k<b&&k<buf.length;k+=st){for(let q=0;q<ch;q++)s+=cd[q][k];c+=ch}o[i]=Math.max(-1,Math.min(1,c?s/c:0))*32767}
+  const h=new DataView(new ArrayBuffer(44)),w=(p,t)=>{for(let i=0;i<t.length;i++)h.setUint8(p+i,t.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,16000,true);h.setUint32(28,32000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n*2,true);return new Blob([h,o],{type:'audio/wav'})}
+async function gkB64(blob){const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+async function geminiSong(force){const key=gkGet();if(!key||!AUD)return false;if(AUD.gem&&!force)return true;AUD.gemErr='';
+  const from=S.audIn||0,len=Math.min(180,AUD.dur-from);
+  try{const b64=await gkB64(gkWav(AUD.buf,from,len)),prompt='Listen to this music. Reply with JSON only: {"sections":[{"start":seconds,"end":seconds,"label":"intro|verse|build|drop|breakdown|outro"}],"drops":[seconds],"energy":"low|medium|high"}. Times are seconds from the start of this clip. Mark each place where the beat drops or the energy jumps.';
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:b64}}]}],generationConfig:{responseMimeType:'application/json',temperature:.2}})});
+    if(!r.ok)throw new Error('Gemini said '+r.status);
+    const j=await r.json(),txt=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||'').join(''),g=JSON.parse(txt.replace(/```json|```/g,'').trim());
+    const sec=(g.sections||[]).map(x=>({start:+x.start+from,end:+x.end+from,label:String(x.label||'')})).filter(x=>isFinite(x.start)&&isFinite(x.end)),pool=AUD.down&&AUD.down.length?AUD.down:AUD.beats;
+    const snap=t=>{let nb=t,bd=1e9;for(const b of pool){const d=Math.abs(b-t);if(d<bd){bd=d;nb=b}}return bd<1.5?nb:t};
+    const dr=(g.drops||[]).map(t=>+t+from).filter(isFinite).map(t=>({t:snap(t),s:1}));
+    AUD.gem={sections:sec,energy:g.energy};if(dr.length)AUD.drops=dr.slice(0,4).sort((a,b)=>a.t-b.t);return true}
+  catch(e){AUD.gemErr=String((e&&e.message)||e).replace(/[<>&]/g,'');return false}}
+const _sAt=sectionAt;sectionAt=function(t){const g=AUD&&AUD.gem;if(g){const s=g.sections.find(x=>t>=x.start&&t<x.end);if(s&&/build|riser|pre/i.test(s.label))return'build'}return _sAt(t)};
+function gemCard(){const k=gkGet();return `<div class='lab'>Gemini (optional)</div><div class='info'>${k?'A key is saved on this device. Gemini listens to your song to find its sections and drops before cutting.':'Paste a Gemini API key so Gemini can listen to your song and find its drops and build-ups. The key stays on this device.'}</div><input id='gkIn' type='password' autocomplete='off' placeholder='${k?'Saved. Paste a new key to replace it':'Gemini API key'}' style='width:100%;background:transparent;color:inherit;border:1px solid #444;border-radius:8px;padding:6px;font:inherit'><div class='row' style='flex-wrap:wrap;margin-top:6px'><button class='btn go' data-gk='save'>Save key</button>${k?"<button class='btn' data-gk='run'>Analyse song now</button><button class='btn' data-gk='clear'>Remove key</button>":''}</div>${AUD&&AUD.gem?`<div class='stat'><span>Gemini found <b>${AUD.gem.sections.length}</b> sections</span></div>`:''}${AUD&&AUD.gemErr?`<div class='info'>Gemini could not run: ${AUD.gemErr}</div>`:''}`}
+$('#pBody').addEventListener('click',async e=>{const b=e.target.closest('[data-gk]');if(!b||TOOL!=='sync')return;const a=b.dataset.gk;
+  if(a==='save'){const v=($('#gkIn').value||'').trim();if(!v){toast('Paste a key first');return}try{localStorage.setItem(GK_KEY,v)}catch(err){toast('Could not save the key here');return}toast('Key saved on this device');renderPanel();return}
+  if(a==='clear'){try{localStorage.removeItem(GK_KEY)}catch(err){}if(AUD){AUD.gem=null;AUD.gemErr=''}toast('Key removed');renderPanel();return}
+  if(a==='run'){if(!AUD){toast('Add a song first');return}busy('Gemini is listening to the song…');const ok=await geminiSong(true);busy(false);toast(ok?'Gemini found '+AUD.gem.sections.length+' sections':'Gemini could not run here');renderPanel()}});
 $('#pBody').addEventListener('click',e=>{const b=e.target.closest('[data-bm]');if(!b||TOOL!=='sync')return;const a=b.dataset.bm;
   if(a==='snap'){S.snap=!S.snap;commit();renderPanel();return}
   if(a==='add'){(S.beatMarks=S.beatMarks||[]).push(+(T+S.audIn).toFixed(3));commit();renderPanel();toast('Marker added at '+fmt(T));return}
@@ -1841,6 +1865,7 @@ function videoPool(){const all=Object.values(SRC),real=all.filter(s=>(s.kind==='
 const CUT_TRS=['cross','zoom','swipe','whip','zblur','blur','glitch','spin'];
 async function beatEdit(){
   if(!AUD){toast('Add a song first. Shanks cuts on its beats');return false}
+  if(gkGet()&&!AUD.gem&&!AUD.gemErr){busy('Gemini is listening to the song…');await geminiSong();busy(false)}
   const pool=videoPool();
   if(!pool.length){toast('Add a video first');return false}
   busy('Matching cuts to the beat…');
@@ -1855,7 +1880,9 @@ async function beatEdit(){
   const every=rules.every||BN;
   const picks=[{t:0,k:'start'}];let k=0;
   const gp=beats.slice(1).map((b,i)=>b-beats[i]).sort((a,b)=>a-b),mg=Math.min(bl,gp.length?gp[gp.length>>1]:bl)*.6,bn=Math.max(2,Math.min(6,Math.round(4*(rules.intensity||1))))+.5,hot=b=>drops.some(d=>(b>=d-1.5*bl&&b<d-.01)||(b>=d&&b<=d+bn*bl));
-  for(const b of beats){if(b-picks[picks.length-1].t<mg)continue;const isD=drops.some(d=>Math.abs(d-b)<.15);if(isD||hot(b)||k%every===0)picks.push({t:b,k:isD?'drop':sectionAt(b+w0)});k++}
+  const dnb=(AUD.down||[]).map(x=>x-w0).filter(t=>t>=-.05&&t<L),oi=beats.findIndex(x=>dnb.some(d=>Math.abs(d-x)<.06)),o0=oi<0?0:oi,Lg=AUD.L||[],adapt=rules.adaptive!==false&&every>=2;
+  const eAt=b=>{const i=Math.round((b+w0)/.5);let s=0,c=0;for(let q=i-1;q<=i+1;q++)if(q>=0&&q<Lg.length){s+=Lg[q];c++}return c?s/c:.5};
+  for(let jx=0;jx<beats.length;jx++){const b=beats[jx];if(b-picks[picks.length-1].t<mg)continue;const isD=drops.some(d=>Math.abs(d-b)<.15);let ev=every;if(adapt){const en=eAt(b);if(en<.3)ev=every*2;else if(en>.8)ev=Math.max(1,Math.round(every/2))}const ph=(((jx-o0)%ev)+ev)%ev;if(isD||hot(b)||ph===0)picks.push({t:b,k:isD?'drop':sectionAt(b+w0)})}
   const str=sy.str/100,inten=rules.intensity||1;
   const plan=picks.map((p,i)=>{
     if(i===0)return{...p,tr:null};
@@ -7589,5 +7616,78 @@ thumbsFor=async function(s){try{var v=document.createElement('video');v.muted=tr
   for(var a=0;a<4&&!ok;a++){v.currentTime=Math.min(Math.max(0,s.dur-.05),t+a*.04);await once(v,'seeked',2500);await settle();x.drawImage(v,0,0,c.width,c.height);if(!dark())ok=true}
   if(ok||!lastGood){lastGood=c.toDataURL('image/jpeg',.55)}s.thumbs.push(lastGood)}
  renderTL()}catch(e){}};
+</script>
+<script>
+/* Detached audio: select and delete from the timeline, and use it as the beat sync source */
+(function(){
+var sel=null,bar=null;
+function trk(id){return(S.tracks||[]).filter(function(t){return t.id===id})[0]||null}
+function delTrack(id){var t=trk(id);if(!t)return;S.tracks=S.tracks.filter(function(x){return x.id!==id});if(S.beatTr===id){S.beatTr=null;if(AUD&&AUD._tr===id){AUD=null;S.audIn=0}}if(sel===id){sel=null;hideBar()}commit();try{renderPanel()}catch(e){}try{toast('Audio deleted')}catch(e){}}
+/* beat sync follows a detached track */
+function applyBeat(){var id=S.beatTr;if(!id)return;var t=trk(id);
+ if(!t){S.beatTr=null;if(AUD&&AUD._tr===id){AUD=null;S.audIn=0}return}
+ if(AUD&&AUD._tr!==id){S.beatTr=null;return}
+ var an=AUDS[id];if(!an)return;var ai=(t.trimIn||0)-t.start;if(ai<0)return;
+ if(!AUD){AUD=Object.assign({},an,{name:t.name||'Audio',_tr:id});S.audOn=false}S.audIn=ai}
+window.beatFromTrack=function(id){var t=trk(id);if(!t){return false}var an=AUDS[id];if(!an){toast('That audio is still loading. Try again in a moment');return false}
+ var ai=(t.trimIn||0)-t.start;if(ai<0){toast('Move this audio to start at the beginning first');return false}
+ AUD=Object.assign({},an,{name:t.name||'Audio',_tr:id});S.audIn=ai;S.audOn=false;S.beatTr=id;commit();toast('Beat sync now follows '+(t.name||'this audio')+(an.bpm?' ('+an.bpm+' BPM)':''));try{renderPanel()}catch(e){}return true};
+var _c=commit;commit=function(){try{applyBeat()}catch(e){}var r=_c.apply(this,arguments);setTimeout(mark,0);return r};
+/* selection bar */
+function mkBar(){if(bar)return bar;bar=document.createElement('div');bar.id='trkBar';bar.innerHTML='<span id="tbN"></span><button data-ud="del">Delete</button><button data-ud="beat">Beat sync</button><button data-ud="done">Done</button>';document.body.appendChild(bar);return bar}
+function showBar(){var t=trk(sel);if(!t){hideBar();return}mkBar();document.getElementById('tbN').textContent=(t.name||'Audio').slice(0,22);var r=tls.getBoundingClientRect();bar.style.display='flex';bar.style.top=Math.max(8,r.top-46)+'px'}
+function hideBar(){if(bar)bar.style.display='none'}
+function mark(){try{tlin.querySelectorAll('.atrk[data-tr]').forEach(function(e){e.classList.toggle('selx',e.dataset.tr===sel)});if(sel&&!trk(sel)){sel=null;hideBar()}}catch(e){}}
+document.addEventListener('click',function(e){var el=e.target.closest&&e.target.closest('.atrk[data-tr]');if(!el||e.target.closest('.h'))return;sel=el.dataset.tr;try{MUS_TAB='imports'}catch(x){}mark();showBar()},true);
+document.addEventListener('pointerdown',function(e){if(!sel)return;var t=e.target;if(t.closest&&(t.closest('.atrk[data-tr]')||t.closest('#trkBar')))return;if(t.closest&&(t.closest('#tls')||t.closest('#tlin'))){sel=null;mark();hideBar()}},true);
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-ud]');if(!b)return;var a=b.getAttribute('data-ud'),i=a.indexOf(':'),n=i<0?a:a.slice(0,i),v=i<0?sel:a.slice(i+1);
+ if(n==='del'&&v)delTrack(v);else if(n==='beat'&&v)beatFromTrack(v);else if(n==='done'){sel=null;mark();hideBar()}
+ else if(n==='main'){if(AUD&&AUD._tr){AUD=null;S.audIn=0}S.beatTr=null;commit();try{renderPanel()}catch(x){}try{toast('Beat sync uses the main song again')}catch(x){}}});
+/* toolbar Delete and the Delete key remove the selected audio instead of a clip */
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-act="del"]');if(!b||!sel||!trk(sel))return;e.stopImmediatePropagation();e.preventDefault();delTrack(sel)},true);
+document.addEventListener('keydown',function(e){if(!sel||!trk(sel))return;if(e.key!=='Delete'&&e.key!=='Backspace')return;var t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable))return;e.stopImmediatePropagation();e.preventDefault();delTrack(sel)},true);
+/* Imports tab: a delete and beat sync button for every track */
+if(typeof importsHTML==='function'){var _ih=importsHTML;importsHTML=function(){var h=_ih.apply(this,arguments);if(!S.tracks||!S.tracks.length)return h;
+ h+='<div class="lab">Detached audio and extra tracks</div>'+S.tracks.map(function(t){var on=S.beatTr===t.id;return'<div class="stat" style="margin:8px 0 2px;color:var(--ink)"><b>'+esc(t.name||'Audio')+'</b><span>'+(on?'Beat sync source':'')+'</span></div><div class="row wrap"><button class="btn'+(on?' on':'')+'" data-ud="beat:'+t.id+'">Use for beat sync</button><button class="btn" data-ud="del:'+t.id+'">Delete</button></div>'}).join('')+(S.beatTr?'<div class="row"><button class="btn" data-ud="main">Back to main song</button></div>':'');return h}}
+var st=document.createElement('style');st.textContent='#trkBar{position:fixed;left:50%;transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;background:rgba(14,15,19,.95);border:1px solid rgba(220,192,136,.4);box-shadow:0 8px 24px rgba(0,0,0,.5);font:12px system-ui,sans-serif;color:#eee;max-width:calc(100% - 16px)}#trkBar span{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f2dfb6;font-weight:600}#trkBar button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#eee;border-radius:9px;padding:7px 10px;font-size:12px}#trkBar button[data-ud=del]{background:#7a2230;border-color:#b0384a}.atrk.selx{outline:2px solid #dcc088;outline-offset:1px}';document.head.appendChild(st);
+setTimeout(function(){try{applyBeat()}catch(e){}},1500);
+})();
+
+</script>
+<script>
+/* Gemini layer (optional proxy + daily limit + Director fallback) and Director upgrades */
+(function(){
+var PK='shanks_gem_proxy',CK='shanks_gem_cap';
+function ls(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
+function cap(){var n=parseInt(ls(CK),10);return isFinite(n)&&n>0?n:150}
+function dk(){return'shanks_gem_n_'+new Date().toISOString().slice(0,10)}
+function used(){return parseInt(ls(dk()),10)||0}
+function bump(){try{localStorage.setItem(dk(),String(used()+1))}catch(e){}}
+/* every Gemini call goes through here: daily limit, then optional proxy so the key stays off this device */
+var _f=window.fetch.bind(window);
+window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(url.indexOf('generativelanguage.googleapis.com')<0)return _f(u,o);
+ if(used()>=cap())return Promise.resolve(new Response(JSON.stringify({error:{message:'Daily Gemini limit reached ('+cap()+' calls)'}}),{status:429,headers:{'content-type':'application/json'}}));
+ bump();var px=ls(PK);if(!px)return _f(u,o);var m=/models\/([^:]+):/.exec(url),body={};try{body=JSON.parse((o&&o.body)||'{}')}catch(e){}
+ return _f(px,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:m?m[1]:'',body:body})})};
+/* the AI request box falls back to Gemini when Claude is not available (for example on a GitHub site) */
+if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!(ls(PK)||gkGet()))return null;
+ return{json:async function(prompt){var r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkGet()},body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{responseMimeType:'application/json',temperature:.3,maxOutputTokens:700}})});
+  if(!r.ok)throw new Error('Gemini '+r.status);var j=await r.json(),t=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(function(p){return p.text||''}).join('');return JSON.parse(t.replace(/```json|```/g,'').trim())}}}}}
+if(typeof gemCard==='function'){var _gc=gemCard;gemCard=function(){return _gc.apply(this,arguments)+"<div class='lab'>Proxy and daily limit</div><div class='info'>Paste your Worker address to keep your key off this device. The limit stops Gemini calls for the day once it is reached.</div><div class='row'><input type='text' id='gemPx' placeholder='https://your-worker.workers.dev' value='"+esc(ls(PK))+"' style='width:100%'></div><label class='sl'><span>Daily Gemini calls</span><input type='number' id='gemCap' min='10' max='2000' step='10' value='"+cap()+"'><span>"+used()+" used today</span></label>"}}
+document.addEventListener('change',function(e){var t=e.target;if(!t||!t.id)return;if(t.id==='gemPx'){var v=String(t.value||'').trim();if(v&&!/^https:\/\//i.test(v)){try{toast('The address must start with https://')}catch(x){}t.value=ls(PK);return}try{if(v)localStorage.setItem(PK,v);else localStorage.removeItem(PK)}catch(x){}try{toast(v?'Gemini calls now go through your Worker':'Gemini calls go straight to Google')}catch(x){}}
+ else if(t.id==='gemCap'){var n=Math.max(10,Math.min(2000,parseInt(t.value,10)||150));try{localStorage.setItem(CK,String(n))}catch(x){}t.value=n}});
+
+/* ---------- Director: more checks and one-tap fixes ---------- */
+function stat(){var L=layout(),stc=[],mv=0;L.forEach(function(o,i){var c=o.c;if(c.kf&&c.kf.length>=2)mv++;if(clipLen(c)>=1.5&&!(c.kf&&c.kf.length)&&!c.rg&&!(c.hold>0))stc.push({o:o,i:i})});return{L:L,stc:stc,mv:mv}}
+var _dr=dirRate;dirRate=function(){var r=_dr.apply(this,arguments);try{if(!r||!r.iss||!r.cats||!r.cats.length)return r;var s=stat(),n=s.L.length;if(n<5)return r;
+ var sc=Math.max(0,Math.round(100*(1-s.stc.length/n)));r.cats.push(['Motion',sc]);if(s.stc.length>=3)r.iss.push({t:s.stc[0].o.s,c:'Motion',m:s.stc.length+' long shots have no movement',k:'motion',i:s.stc[0].i});
+ var tsc=Math.min(100,Math.round(100*s.mv/(n*.4)));r.cats.push(['Move transitions',tsc]);if(s.mv/n<.2)r.iss.push({t:s.L[1]?s.L[1].s:0,c:'Move transitions',m:'few cuts have a zoom or whip move',k:'kftr',i:1});
+ r.score=Math.round(r.score*.8+((sc+tsc)/2)*.2);r.iss.sort(function(a,b){return a.t-b.t})}catch(e){}return r};
+var _di=dirImprove;dirImprove=function(){var r=_di.apply(this,arguments);try{if(!S.clips.length)return r;var s=stat(),n=0;
+ if(s.L.length>=5&&s.stc.length>=3&&window.KFX)s.stc.forEach(function(q,j){if(j%2===0&&KFX.transition(q.o.c,'clip','push'))n++});
+ if(s.L.length>=5&&s.mv/s.L.length<.2&&typeof aiPolish==='function'){var X=S.aiX=S.aiX||{},k=X.tr;X.tr=1;try{n+=aiPolish('fast',60)||0}finally{X.tr=k}}
+ if(n){commit();try{renderPanel()}catch(e){}try{toast('Also added movement to '+n+' shots and cuts')}catch(e){}}}catch(e){}return r};
+})();
+
 </script>
 </body></html>
