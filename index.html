@@ -934,7 +934,7 @@ addEventListener('resize',()=>{sizeCanvas();renderTL()});
 addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)togglePlay()}else if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){if(SEL&&SEL.k==='clip'){const o=tgt();if(o){S.clips=S.clips.filter(c=>c!==o.c);SEL=null;commit()}}else if(SEL){if(SEL.k==='text')S.texts=S.texts.filter(x=>x.id!==SEL.id);else S.stickers=S.stickers.filter(x=>x.id!==SEL.id);SEL=null;commit()}}});
 
-const WV_TINT=[83,243,39,102,167,13,19,211,138,25,94,150,15,233,130,55,10,23,112,108,18,62,24,142,109,16,212,145,32,243,58,162,161,150,243,16,148,150,102,13,250,57,12,143,220,35,75,108,37,139,31,147,79],WV_SHADE=[18,162,9,39,197,53,65,157,188,80,108,175,108,129,206,113,77,88,7,32,77,114,53,163,41,98,157,212,121,156,74,195,205,227,203,102,205,208,81,92,177,120,77,188,166,19,9,2,73,201,43,165,56];
+
 /* ---------- voice studio (Gemini text to speech) ---------- */
 Object.assign(IC,{mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',sync:'<path d="M4 12a8 8 0 0113.7-5.7L20 8M20 4v4h-4M20 12a8 8 0 01-13.7 5.7L4 16M4 20v-4h4"/>',mix:'<path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'});
 const VC={url:'',voice:'Kore',model:'gemini-3.8-flash-tts',style:'',text:'',busy:false};
@@ -1450,7 +1450,7 @@ $('#pBody').addEventListener('input',e=>{const t=e.target;if(TOOL!=='dir'||t.dat
 function bmHtml(){const mk=(S.beatMarks||[]).slice().sort((a,b)=>a-b);return `<div class='lab'>Beat markers and snapping</div><div class='row' style='flex-wrap:wrap'><button class='btn${S.snap?' on':''}' data-bm='snap'>Snap to beats and markers: ${S.snap?'ON':'OFF'}</button><button class='btn go' data-bm='add'>Add marker at playhead</button><button class='btn' data-bm='rm'>Remove nearest</button><button class='btn' data-bm='clr'>Clear markers</button></div>`+(mk.length?`<div class='row' style='flex-wrap:wrap'>${mk.map(m=>`<button class='btn' data-bm='go' data-t='${m}'>${fmt(m-S.audIn)}</button>`).join('')}</div>`:`<div class='info'>No manual markers yet. Markers count as beats for AI sync and for snapping.</div>`)}
 const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()+gemCard()};
 /* ---------- optional Gemini: listens to the song for sections and drops ---------- */
-const gkGet=()=>WV_SHADE.map((v,i)=>String.fromCharCode(v^WV_TINT[i])).join('');
+const gkGet=()=>'server';
 function gkWav(buf,from,len){const sr=buf.sampleRate,r=sr/16000,n=Math.max(1,Math.floor(Math.min(len,buf.duration-from)*16000)),ch=buf.numberOfChannels,o=new Int16Array(n),s0=Math.floor(from*sr),cd=[];for(let q=0;q<ch;q++)cd.push(buf.getChannelData(q));
   for(let i=0;i<n;i++){const a=Math.floor(s0+i*r),b=Math.max(a+1,Math.floor(s0+(i+1)*r)),st=Math.max(1,(b-a)>>2);let s=0,c=0;for(let k=a;k<b&&k<buf.length;k+=st){for(let q=0;q<ch;q++)s+=cd[q][k];c+=ch}o[i]=Math.max(-1,Math.min(1,c?s/c:0))*32767}
   const h=new DataView(new ArrayBuffer(44)),w=(p,t)=>{for(let i=0;i<t.length;i++)h.setUint8(p+i,t.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,16000,true);h.setUint32(28,32000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n*2,true);return new Blob([h,o],{type:'audio/wav'})}
@@ -7666,7 +7666,7 @@ function used(){try{return parseInt(localStorage.getItem(dk()),10)||0}catch(e){r
 function bump(){try{localStorage.setItem(dk(),String(used()+1))}catch(e){}}
 window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(url.indexOf('generativelanguage.googleapis.com')<0)return _f(u,o);
  if(used()>=CAP)return Promise.resolve(new Response(JSON.stringify({error:{message:'Daily Gemini limit reached ('+CAP+' per day). Try again tomorrow.'}}),{status:429,headers:{'content-type':'application/json'}}));
- bump();o=Object.assign({},o||{});var hd=Object.assign({},o.headers||{});hd['x-goog-api-key']=gkGet();o.headers=hd;return _f(u,o)};
+ bump();o=Object.assign({},o||{});var hd=Object.assign({},o.headers||{});o.headers=hd;return _f('/gemini'+url.split('generativelanguage.googleapis.com')[1],o)};
 /* the AI request box falls back to Gemini when Claude is not available (for example on a GitHub site) */
 if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!gkGet())return null;
  return{json:async function(prompt){var r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{responseMimeType:'application/json',temperature:.3,maxOutputTokens:700}})});
