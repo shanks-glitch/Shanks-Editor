@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="config.js"></script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <title>Shanks Editor</title>
 <meta name="claude:search" content="Shanks Editor is a mobile-style video and audio editor with a preview, transport controls, a timeline and a tool dock. Load clips and photos, trim and arrange them, add text with many fonts, and export the result. Dark theme, similar to CapCut or other short-form video editors.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -943,9 +943,9 @@ function voicePanel(){const ib="style='width:100%;box-sizing:border-box;backgrou
 async function voiceGen(){const t=VC.text.trim();if(!t){toast('Type the words to speak first');return}
   if(VC.busy)return;VC.busy=true;busy('Generating voice');
   try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),90000),st=VC.style.trim(),vn=(VC.voice||'Kore').replace(/[^A-Za-z]/g,'')||'Kore';
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+VC.model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:st?'Say '+st+': '+t:t}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:vn}}}}}),signal:ac.signal});clearTimeout(to);
+    const r=await fetch((window.API_BASE||'')+'/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,style:st,voice:vn,model:VC.model}),signal:ac.signal});clearTimeout(to);
     if(!r.ok){let m='Gemini said '+r.status;try{const j=await r.json();if(j&&j.error&&j.error.message)m=j.error.message}catch(x){}throw new Error(m)}
-    const j=await r.json(),pt=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).find(p=>p.inlineData||p.inline_data),d=pt&&(pt.inlineData||pt.inline_data);
+    const j=await r.json(),d=j.audio;
     if(!d||!d.data)throw new Error('Gemini returned no audio');
     const rate=+((/rate=(\d+)/.exec(d.mimeType||d.mime_type||'')||[])[1])||24000,bin=atob(d.data),pcm=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)pcm[i]=bin.charCodeAt(i);
     const isWav=/wav/i.test(d.mimeType||d.mime_type||'')||(pcm[0]===82&&pcm[1]===73&&pcm[2]===70&&pcm[3]===70);
@@ -1457,10 +1457,10 @@ function gkWav(buf,from,len){const sr=buf.sampleRate,r=sr/16000,n=Math.max(1,Mat
 async function gkB64(blob){const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
 async function geminiSong(force){const key=gkGet();if(!key||!AUD)return false;if(AUD.gem&&!force)return true;AUD.gemErr='';
   const from=S.audIn||0,len=Math.min(180,AUD.dur-from);
-  try{const b64=await gkB64(gkWav(AUD.buf,from,len)),prompt='Listen to this music. Reply with JSON only: {"sections":[{"start":seconds,"end":seconds,"label":"intro|verse|build|drop|breakdown|outro"}],"drops":[seconds],"energy":"low|medium|high"}. Times are seconds from the start of this clip. Mark each place where the beat drops or the energy jumps.';
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:b64}}]}],generationConfig:{responseMimeType:'application/json',temperature:.2}})});
+  try{const b64=await gkB64(gkWav(AUD.buf,from,len));
+    const r=await fetch((window.API_BASE||'')+'/api/analyse-song',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:b64})});
     if(!r.ok){let m='Gemini said '+r.status;try{const j=await r.json();if(j&&j.error&&j.error.message)m=j.error.message}catch(x){}throw new Error(m)}
-    const j=await r.json(),txt=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||'').join(''),g=JSON.parse(txt.replace(/```json|```/g,'').trim());
+    const g=await r.json();
     const sec=(g.sections||[]).map(x=>({start:+x.start+from,end:+x.end+from,label:String(x.label||'')})).filter(x=>isFinite(x.start)&&isFinite(x.end)),pool=AUD.down&&AUD.down.length?AUD.down:AUD.beats;
     const snap=t=>{let nb=t,bd=1e9;for(const b of pool){const d=Math.abs(b-t);if(d<bd){bd=d;nb=b}}return bd<1.5?nb:t};
     const dr=(g.drops||[]).map(t=>+t+from).filter(isFinite).map(t=>({t:snap(t),s:1}));
@@ -7664,13 +7664,10 @@ var _f=window.fetch.bind(window),CAP=150;
 function dk(){return'shanks_gem_n_'+new Date().toISOString().slice(0,10)}
 function used(){try{return parseInt(localStorage.getItem(dk()),10)||0}catch(e){return 0}}
 function bump(){try{localStorage.setItem(dk(),String(used()+1))}catch(e){}}
-window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(url.indexOf('generativelanguage.googleapis.com')<0)return _f(u,o);
- if(used()>=CAP)return Promise.resolve(new Response(JSON.stringify({error:{message:'Daily Gemini limit reached ('+CAP+' per day). Try again tomorrow.'}}),{status:429,headers:{'content-type':'application/json'}}));
- bump();o=Object.assign({},o||{});var hd=Object.assign({},o.headers||{});o.headers=hd;return _f('/gemini'+url.split('generativelanguage.googleapis.com')[1],o)};
 /* the AI request box falls back to Gemini when Claude is not available (for example on a GitHub site) */
 if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!gkGet())return null;
- return{json:async function(prompt){var r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{responseMimeType:'application/json',temperature:.3,maxOutputTokens:700}})});
-  if(!r.ok)throw new Error('Gemini '+r.status);var j=await r.json(),t=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(function(p){return p.text||''}).join('');return JSON.parse(t.replace(/```json|```/g,'').trim())}}}}}
+ return{json:async function(prompt){var r=await fetch((window.API_BASE||'')+'/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:String(prompt)})});
+  if(!r.ok)throw new Error('Gemini '+r.status);return await r.json()}}}}
 
 /* ---------- Director: more checks and one-tap fixes ---------- */
 function stat(){var L=layout(),stc=[],mv=0;L.forEach(function(o,i){var c=o.c;if(c.kf&&c.kf.length>=2)mv++;if(clipLen(c)>=1.5&&!(c.kf&&c.kf.length)&&!c.rg&&!(c.hold>0))stc.push({o:o,i:i})});return{L:L,stc:stc,mv:mv}}
