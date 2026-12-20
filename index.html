@@ -1446,7 +1446,7 @@ function bmHtml(){const mk=(S.beatMarks||[]).slice().sort((a,b)=>a-b);return `<d
 const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()+gemCard()};
 /* ---------- optional Gemini: listens to the song for sections and drops ---------- */
 const GK_KEY='shanks_gemini_key';
-const gkGet=()=>{try{return localStorage.getItem(GK_KEY)||(localStorage.getItem('shanks_gem_proxy')?'via-proxy':'')}catch(e){return ''}};
+const gkGet=()=>{try{return localStorage.getItem(GK_KEY)||'via-proxy'}catch(e){return 'via-proxy'}};
 function gkWav(buf,from,len){const sr=buf.sampleRate,r=sr/16000,n=Math.max(1,Math.floor(Math.min(len,buf.duration-from)*16000)),ch=buf.numberOfChannels,o=new Int16Array(n),s0=Math.floor(from*sr),cd=[];for(let q=0;q<ch;q++)cd.push(buf.getChannelData(q));
   for(let i=0;i<n;i++){const a=Math.floor(s0+i*r),b=Math.max(a+1,Math.floor(s0+(i+1)*r)),st=Math.max(1,(b-a)>>2);let s=0,c=0;for(let k=a;k<b&&k<buf.length;k+=st){for(let q=0;q<ch;q++)s+=cd[q][k];c+=ch}o[i]=Math.max(-1,Math.min(1,c?s/c:0))*32767}
   const h=new DataView(new ArrayBuffer(44)),w=(p,t)=>{for(let i=0;i<t.length;i++)h.setUint8(p+i,t.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,16000,true);h.setUint32(28,32000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n*2,true);return new Blob([h,o],{type:'audio/wav'})}
@@ -1463,7 +1463,7 @@ async function geminiSong(force){const key=gkGet();if(!key||!AUD)return false;if
     AUD.gem={sections:sec,energy:g.energy};if(dr.length)AUD.drops=dr.slice(0,4).sort((a,b)=>a.t-b.t);return true}
   catch(e){AUD.gemErr=String((e&&e.message)||e).replace(/[<>&]/g,'');return false}}
 const _sAt=sectionAt;sectionAt=function(t){const g=AUD&&AUD.gem;if(g){const s=g.sections.find(x=>t>=x.start&&t<x.end);if(s&&/build|riser|pre/i.test(s.label))return'build'}return _sAt(t)};
-function gemCard(){const k=gkGet();return `<div class='lab'>Gemini (optional)</div><div class='info'>${k?'A key is saved on this device. Gemini listens to your song to find its sections and drops before cutting.':'Paste a Gemini API key so Gemini can listen to your song and find its drops and build-ups. The key stays on this device.'}</div><input id='gkIn' type='password' autocomplete='off' placeholder='${k?'Saved. Paste a new key to replace it':'Gemini API key'}' style='width:100%;background:transparent;color:inherit;border:1px solid #444;border-radius:8px;padding:6px;font:inherit'><div class='row' style='flex-wrap:wrap;margin-top:6px'><button class='btn go' data-gk='save'>Save key</button>${k?"<button class='btn' data-gk='run'>Analyse song now</button><button class='btn' data-gk='clear'>Remove key</button>":''}</div>${AUD&&AUD.gem?`<div class='stat'><span>Gemini found <b>${AUD.gem.sections.length}</b> sections</span></div>`:''}${AUD&&AUD.gemErr?`<div class='info'>Gemini could not run: ${AUD.gemErr}</div>`:''}`}
+function gemCard(){return `<div class='lab'>Gemini</div><div class='row' style='flex-wrap:wrap;margin-top:6px'><button class='btn' data-gk='run'>Analyse song now</button></div>${AUD&&AUD.gem?`<div class='stat'><span>Gemini found <b>${AUD.gem.sections.length}</b> sections</span></div>`:''}${AUD&&AUD.gemErr?`<div class='info'>Gemini could not run: ${AUD.gemErr}</div>`:''}`}
 $('#pBody').addEventListener('click',async e=>{const b=e.target.closest('[data-gk]');if(!b||TOOL!=='sync')return;const a=b.dataset.gk;
   if(a==='save'){const v=($('#gkIn').value||'').trim();if(!v){toast('Paste a key first');return}try{localStorage.setItem(GK_KEY,v)}catch(err){toast('Could not save the key here');return}toast('Key saved on this device');renderPanel();return}
   if(a==='clear'){try{localStorage.removeItem(GK_KEY)}catch(err){}if(AUD){AUD.gem=null;AUD.gemErr=''}toast('Key removed');renderPanel();return}
@@ -7657,7 +7657,7 @@ setTimeout(function(){try{applyBeat()}catch(e){}},1500);
 <script>
 /* Gemini layer (optional proxy + daily limit + Director fallback) and Director upgrades */
 (function(){
-var PK='shanks_gem_proxy',CK='shanks_gem_cap';
+var PK='shanks_gem_proxy',CK='shanks_gem_cap',DEFAULT_PX='https://shanks-editor.claudeeditting.workers.dev';
 function ls(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
 function cap(){var n=parseInt(ls(CK),10);return isFinite(n)&&n>0?n:150}
 function dk(){return'shanks_gem_n_'+new Date().toISOString().slice(0,10)}
@@ -7667,13 +7667,12 @@ function bump(){try{localStorage.setItem(dk(),String(used()+1))}catch(e){}}
 var _f=window.fetch.bind(window);
 window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(url.indexOf('generativelanguage.googleapis.com')<0)return _f(u,o);
  if(used()>=cap())return Promise.resolve(new Response(JSON.stringify({error:{message:'Daily Gemini limit reached ('+cap()+' calls)'}}),{status:429,headers:{'content-type':'application/json'}}));
- bump();var px=ls(PK);if(!px)return _f(u,o);var m=/models\/([^:]+):/.exec(url),body={};try{body=JSON.parse((o&&o.body)||'{}')}catch(e){}
+ bump();var px=ls(PK)||DEFAULT_PX;if(!px)return _f(u,o);var m=/models\/([^:]+):/.exec(url),body={};try{body=JSON.parse((o&&o.body)||'{}')}catch(e){}
  return _f(px,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:m?m[1]:'',body:body})})};
 /* the AI request box falls back to Gemini when Claude is not available (for example on a GitHub site) */
-if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!(ls(PK)||gkGet()))return null;
+if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!(ls(PK)||DEFAULT_PX||gkGet()))return null;
  return{json:async function(prompt){var r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkGet()},body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{responseMimeType:'application/json',temperature:.3,maxOutputTokens:700}})});
   if(!r.ok)throw new Error('Gemini '+r.status);var j=await r.json(),t=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(function(p){return p.text||''}).join('');return JSON.parse(t.replace(/```json|```/g,'').trim())}}}}}
-if(typeof gemCard==='function'){var _gc=gemCard;gemCard=function(){return _gc.apply(this,arguments)+"<div class='lab'>Proxy and daily limit</div><div class='info'>Paste your Worker address to keep your key off this device. The limit stops Gemini calls for the day once it is reached.</div><div class='row'><input type='text' id='gemPx' placeholder='https://your-worker.workers.dev' value='"+esc(ls(PK))+"' style='width:100%'></div><label class='sl'><span>Daily Gemini calls</span><input type='number' id='gemCap' min='10' max='2000' step='10' value='"+cap()+"'><span>"+used()+" used today</span></label>"}}
 document.addEventListener('change',function(e){var t=e.target;if(!t||!t.id)return;if(t.id==='gemPx'){var v=String(t.value||'').trim();if(v&&!/^https:\/\//i.test(v)){try{toast('The address must start with https://')}catch(x){}t.value=ls(PK);return}try{if(v)localStorage.setItem(PK,v);else localStorage.removeItem(PK)}catch(x){}try{toast(v?'Gemini calls now go through your Worker':'Gemini calls go straight to Google')}catch(x){}}
  else if(t.id==='gemCap'){var n=Math.max(10,Math.min(2000,parseInt(t.value,10)||150));try{localStorage.setItem(CK,String(n))}catch(x){}t.value=n}});
 
