@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="config.js"></script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <title>Shanks Editor</title>
 <meta name="claude:search" content="Shanks Editor is a mobile-style video and audio editor with a preview, transport controls, a timeline and a tool dock. Load clips and photos, trim and arrange them, add text with many fonts, and export the result. Dark theme, similar to CapCut or other short-form video editors.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -934,7 +934,6 @@ addEventListener('resize',()=>{sizeCanvas();renderTL()});
 addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)togglePlay()}else if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){if(SEL&&SEL.k==='clip'){const o=tgt();if(o){S.clips=S.clips.filter(c=>c!==o.c);SEL=null;commit()}}else if(SEL){if(SEL.k==='text')S.texts=S.texts.filter(x=>x.id!==SEL.id);else S.stickers=S.stickers.filter(x=>x.id!==SEL.id);SEL=null;commit()}}});
 
-
 /* ---------- voice studio (Gemini text to speech) ---------- */
 Object.assign(IC,{mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',sync:'<path d="M4 12a8 8 0 0113.7-5.7L20 8M20 4v4h-4M20 12a8 8 0 01-13.7 5.7L4 16M4 20v-4h4"/>',mix:'<path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'});
 const VC={url:'',voice:'Kore',model:'gemini-3.8-flash-tts',style:'',text:'',busy:false};
@@ -942,15 +941,9 @@ function voicePanel(){const ib="style='width:100%;box-sizing:border-box;backgrou
   return `<div class='lab' style='margin-top:0'>Turn a script into a voiceover track with Gemini.</div><div class='lab'>Script</div><textarea id='vcText' rows='4' placeholder='Type the exact words to speak' ${ib}>${esc(VC.text)}</textarea><div class='lab'>Style (optional)</div><input id='vcStyle' placeholder='e.g. calm and warm' value='${esc(VC.style)}' ${ib}><div class='lab'>Voice</div><input id='vcVoice' list='vcVoices' value='${esc(VC.voice)}' ${ib}><datalist id='vcVoices'><option value='Kore'><option value='Puck'></datalist><div class='lab'>Model</div><div class='row' style='flex-wrap:wrap'>${['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'].map(m=>`<button class='btn${VC.model===m?' on':''}' data-v2='model' data-v='${m}'>${m.replace('gemini-3.8-','').replace('-tts','')}</button>`).join('')}</div><div class='row' style='flex-wrap:wrap;margin-top:10px'><button class='btn go' data-v2='gen'>Generate voice and add to timeline</button></div><div class='lab'>The voice is added as an audio track at the playhead, so you can trim, fade and mix it in the Audio mixer tab. Voice generations count toward the site's daily Gemini limit. Use only scripts and voices you have the right to use.</div>`}
 async function voiceGen(){const t=VC.text.trim();if(!t){toast('Type the words to speak first');return}
   if(VC.busy)return;VC.busy=true;busy('Generating voice');
-  try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),90000),st=VC.style.trim(),vn=(VC.voice||'Kore').replace(/[^A-Za-z]/g,'')||'Kore';
-    const r=await fetch((window.API_BASE||'')+'/api/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,style:st,voice:vn,model:VC.model}),signal:ac.signal});clearTimeout(to);
-    if(!r.ok){let m='Gemini said '+r.status;try{const j=await r.json();if(j&&j.error&&j.error.message)m=j.error.message}catch(x){}throw new Error(m)}
-    const j=await r.json(),d=j.audio;
-    if(!d||!d.data)throw new Error('Gemini returned no audio');
-    const rate=+((/rate=(\d+)/.exec(d.mimeType||d.mime_type||'')||[])[1])||24000,bin=atob(d.data),pcm=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)pcm[i]=bin.charCodeAt(i);
-    const isWav=/wav/i.test(d.mimeType||d.mime_type||'')||(pcm[0]===82&&pcm[1]===73&&pcm[2]===70&&pcm[3]===70);
-    const h=new DataView(new ArrayBuffer(44)),w=(o,x)=>{for(let i=0;i<x.length;i++)h.setUint8(o+i,x.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+pcm.length,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,rate,true);h.setUint32(28,rate*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,pcm.length,true);
-    const f=new File(isWav?[pcm]:[h,pcm],'Voice - '+t.slice(0,24).replace(/[^\w ]/g,'')+'.wav',{type:'audio/wav'});busy(false);await addTrackFrom(f);
+  try{const st=VC.style.trim(),vn=(VC.voice||'Kore').replace(/[^A-Za-z]/g,'')||'Kore';
+    const wav=await apiCall('/api/voice',{model:VC.model,voice:vn,style:st,text:t},'blob');
+    const f=new File([wav],'Voice - '+t.slice(0,24).replace(/[^\w ]/g,'')+'.wav',{type:'audio/wav'});busy(false);await addTrackFrom(f);
     const tr=S.tracks[S.tracks.length-1];if(tr&&tr.name.startsWith('Voice')){tr.start=T;commit()}}
   catch(e){busy(false);toast(e&&e.name==='AbortError'?'Gemini took too long':(e&&e.message)?String(e.message):'Could not reach Gemini',5000)}
   VC.busy=false;if(TOOL==='voice')renderPanel()}
@@ -1450,7 +1443,12 @@ $('#pBody').addEventListener('input',e=>{const t=e.target;if(TOOL!=='dir'||t.dat
 function bmHtml(){const mk=(S.beatMarks||[]).slice().sort((a,b)=>a-b);return `<div class='lab'>Beat markers and snapping</div><div class='row' style='flex-wrap:wrap'><button class='btn${S.snap?' on':''}' data-bm='snap'>Snap to beats and markers: ${S.snap?'ON':'OFF'}</button><button class='btn go' data-bm='add'>Add marker at playhead</button><button class='btn' data-bm='rm'>Remove nearest</button><button class='btn' data-bm='clr'>Clear markers</button></div>`+(mk.length?`<div class='row' style='flex-wrap:wrap'>${mk.map(m=>`<button class='btn' data-bm='go' data-t='${m}'>${fmt(m-S.audIn)}</button>`).join('')}</div>`:`<div class='info'>No manual markers yet. Markers count as beats for AI sync and for snapping.</div>`)}
 const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()+gemCard()};
 /* ---------- optional Gemini: listens to the song for sections and drops ---------- */
+/* Gemini runs on the backend (server.js). The page never sees the key. */
+const API_BASE='';
 const gkGet=()=>'server';
+async function apiCall(path,body,want){let r;try{r=await fetch(API_BASE+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw new Error('Could not reach the Shanks server')}
+  if(!r.ok){let m='Server error '+r.status;try{const j=await r.json();if(j&&j.error)m=j.error}catch(x){}throw new Error(m)}
+  return want==='blob'?r.blob():r.json()}
 function gkWav(buf,from,len){const sr=buf.sampleRate,r=sr/16000,n=Math.max(1,Math.floor(Math.min(len,buf.duration-from)*16000)),ch=buf.numberOfChannels,o=new Int16Array(n),s0=Math.floor(from*sr),cd=[];for(let q=0;q<ch;q++)cd.push(buf.getChannelData(q));
   for(let i=0;i<n;i++){const a=Math.floor(s0+i*r),b=Math.max(a+1,Math.floor(s0+(i+1)*r)),st=Math.max(1,(b-a)>>2);let s=0,c=0;for(let k=a;k<b&&k<buf.length;k+=st){for(let q=0;q<ch;q++)s+=cd[q][k];c+=ch}o[i]=Math.max(-1,Math.min(1,c?s/c:0))*32767}
   const h=new DataView(new ArrayBuffer(44)),w=(p,t)=>{for(let i=0;i<t.length;i++)h.setUint8(p+i,t.charCodeAt(i))};w(0,'RIFF');h.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,16000,true);h.setUint32(28,32000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n*2,true);return new Blob([h,o],{type:'audio/wav'})}
@@ -1458,9 +1456,7 @@ async function gkB64(blob){const u=new Uint8Array(await blob.arrayBuffer());let 
 async function geminiSong(force){const key=gkGet();if(!key||!AUD)return false;if(AUD.gem&&!force)return true;AUD.gemErr='';
   const from=S.audIn||0,len=Math.min(180,AUD.dur-from);
   try{const b64=await gkB64(gkWav(AUD.buf,from,len));
-    const r=await fetch((window.API_BASE||'')+'/api/analyse-song',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:b64})});
-    if(!r.ok){let m='Gemini said '+r.status;try{const j=await r.json();if(j&&j.error&&j.error.message)m=j.error.message}catch(x){}throw new Error(m)}
-    const g=await r.json();
+    const g=await apiCall('/api/song-analysis',{audio:b64});
     const sec=(g.sections||[]).map(x=>({start:+x.start+from,end:+x.end+from,label:String(x.label||'')})).filter(x=>isFinite(x.start)&&isFinite(x.end)),pool=AUD.down&&AUD.down.length?AUD.down:AUD.beats;
     const snap=t=>{let nb=t,bd=1e9;for(const b of pool){const d=Math.abs(b-t);if(d<bd){bd=d;nb=b}}return bd<1.5?nb:t};
     const dr=(g.drops||[]).map(t=>+t+from).filter(isFinite).map(t=>({t:snap(t),s:1}));
@@ -7659,15 +7655,9 @@ setTimeout(function(){try{applyBeat()}catch(e){}},1500);
 <script>
 /* Gemini layer (optional proxy + daily limit + Director fallback) and Director upgrades */
 (function(){
-/* every Gemini call: 150 per day limit, then straight to Google */
-var _f=window.fetch.bind(window),CAP=150;
-function dk(){return'shanks_gem_n_'+new Date().toISOString().slice(0,10)}
-function used(){try{return parseInt(localStorage.getItem(dk()),10)||0}catch(e){return 0}}
-function bump(){try{localStorage.setItem(dk(),String(used()+1))}catch(e){}}
-/* the AI request box falls back to Gemini when Claude is not available (for example on a GitHub site) */
-if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample'||!gkGet())return null;
- return{json:async function(prompt){var r=await fetch((window.API_BASE||'')+'/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:String(prompt)})});
-  if(!r.ok)throw new Error('Gemini '+r.status);return await r.json()}}}}
+/* the AI request box falls back to Gemini on the server when Claude is not available */
+if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample')return null;
+ return{json:async function(prompt){var j=await apiCall('/api/ai-json',{prompt:String(prompt)});delete j.remaining;return j}}}}}
 
 /* ---------- Director: more checks and one-tap fixes ---------- */
 function stat(){var L=layout(),stc=[],mv=0;L.forEach(function(o,i){var c=o.c;if(c.kf&&c.kf.length>=2)mv++;if(clipLen(c)>=1.5&&!(c.kf&&c.kf.length)&&!c.rg&&!(c.hold>0))stc.push({o:o,i:i})});return{L:L,stc:stc,mv:mv}}
