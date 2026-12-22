@@ -1444,7 +1444,7 @@ function bmHtml(){const mk=(S.beatMarks||[]).slice().sort((a,b)=>a-b);return `<d
 const _sP=syncPanel;syncPanel=function(){return _sP()+bmHtml()+gemCard()};
 /* ---------- optional Gemini: listens to the song for sections and drops ---------- */
 /* Gemini runs on the backend (server.js). The page never sees the key. */
-const API_BASE='';
+const API_BASE='https://shanks-editor-api.onrender.com';
 const gkGet=()=>'server';
 async function apiCall(path,body,want){let r;try{r=await fetch(API_BASE+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw new Error('Could not reach the Shanks server')}
   if(!r.ok){let m='Server error '+r.status;try{const j=await r.json();if(j&&j.error)m=j.error}catch(x){}throw new Error(m)}
