@@ -1170,7 +1170,7 @@ function kwPlan(t){t=t.toLowerCase();const h=(...w)=>w.some(x=>t.includes(x)),p=
   if(h('warm'))p.filter='warm';if(h('noir','black and white','b&w'))p.filter='noir';if(h('vivid','vibrant'))p.filter='vivid';
   p.audio=kwAudio(t);p.summary='Matched keywords in your wording';return p}
 async function dirPlan(text){const o=D_OPEN();let eng='Keyword matching (Claude is not available here)',pl=null;
-  try{const sm=await claude.use('sample');if(sm){pl=await sm.json('You translate a video editing request into a JSON plan for a beat-synced editor. Reply with JSON only.\nAllowed values: '+JSON.stringify({style:o.sty,intensity:o.int,curve:o.cur,filter:o.fil,transitionNames:o.trs})+'\nFields (omit any the request does not ask for): style, intensity, curve, ramps (bool, velocity ramps before drops), filter, grade {br,co,sa from -30 to 30, vi vignette 0 to 40}, transitions (up to 6 names for normal cuts), dropFx (names placed on drops, in turn), dropPop (bool), summary (one sentence).\nAudio (omit if not asked): audio is a list of objects {op,track,track2,time,dur,gain}. op is start (song begins at time seconds on the timeline), end (song stops at time seconds), crossfade (track fades into track2 over dur seconds), louder (gain dB from the first drop) or sync (video cuts move onto the beats of that track). track is a number from 1 or a file name. Tracks: '+(S.tracks.map((t,i)=>(i+1)+' '+t.name).join(', ')||'none')+'\nOnly use allowed values.\nRequest: '+text,{modelTier:'quick'});eng='Claude, through the page sample capability'}}catch(e){pl=null}
+  try{const sm=await claude.use('sample');if(sm){pl=await sm.json('You translate a video editing request into a JSON plan for a beat-synced editor. Reply with JSON only.\nAllowed values: '+JSON.stringify({style:o.sty,intensity:o.int,curve:o.cur,filter:o.fil,transitionNames:o.trs})+'\nFields (omit any the request does not ask for): style, intensity, curve, ramps (bool, velocity ramps before drops), filter, grade {br,co,sa from -30 to 30, vi vignette 0 to 40}, transitions (up to 6 names for normal cuts), dropFx (names placed on drops, in turn), dropPop (bool), summary (one sentence).\nAudio (omit if not asked): audio is a list of objects {op,track,track2,time,dur,gain}. op is start (song begins at time seconds on the timeline), end (song stops at time seconds), crossfade (track fades into track2 over dur seconds), louder (gain dB from the first drop) or sync (video cuts move onto the beats of that track). track is a number from 1 or a file name. Tracks: '+(S.tracks.map((t,i)=>(i+1)+' '+t.name).join(', ')||'none')+'\nOnly use allowed values.\nRequest: '+text,{modelTier:'quick'});eng=window.__aiModel?('AI: '+String(window.__aiModel).split('/').pop()):'Claude, through the page sample capability'}}catch(e){pl=null}
   if(!pl||typeof pl!=='object'){pl=kwPlan(text);eng='Keyword matching (Claude is not available here)'}
   return{eng,p:cleanPlan(pl)}}
 function showPlan(r){const q=r.p,l=[];
@@ -1178,7 +1178,7 @@ function showPlan(r){const q=r.p,l=[];
   if(q.grade)l.push('Grade: brightness '+q.grade.br+', contrast '+q.grade.co+', saturation '+q.grade.sa+(q.grade.vi?', vignette '+q.grade.vi:''));
   if(q.trs.length)l.push('Cut transitions: '+q.trs.join(', '));if(q.dropFx.length)l.push('On the drops, in turn: '+q.dropFx.join(', '));if(q.pop)l.push('Pop zoom on drops');l.push(...audioLines(q.audio));
   showModal(`<h2>Edit plan</h2><div class='lab' style='margin-top:0'>Planned by: ${esc(r.eng)}</div>`+(q.sum?`<p>${esc(q.sum)}</p>`:'')+(l.length?l.map(x=>`<div class='sp' style='cursor:default'><span><b>${esc(x)}</b></span></div>`).join('')+`<p>${q.sty||q.int||q.fil||q.grade||q.trs.length||q.dropFx.length||q.ramps||q.pop?'Applying runs a full Auto Edit with these settings. ':'Applying changes only the audio. '}You can undo it.</p>`:`<p>I couldn't turn that into edits this editor supports: styles, intensity, velocity ramps, filters, grading, transitions and drop effects. Try rewording.</p>`)+`<div class='row' style='margin-top:12px'><button class='btn' id='pNo'>Cancel</button>${l.length?`<button class='btn go' id='pOk'>Apply plan</button>`:''}</div>`);
-  $('#pNo').onclick=hideModal;if(l.length)$('#pOk').onclick=async()=>{const vid=!!(q.sty||q.int||q.fil||q.grade||q.trs.length||q.dropFx.length||q.ramps||q.pop);if(q.audio.length)applyAudioOps(q.audio);if(!vid){hideModal();commit();renderPanel();return}DIR.cust=q;if(q.sty)DIR.sty=q.sty;if(q.int)DIR.int=q.int;if(q.curve){DIR.curve=q.curve;DIR.cv=[...D_CURVES[q.curve]]}hideModal();pause();await dirEdit(false);renderPanel()}}
+  $('#pNo').onclick=hideModal;if(l.length)$('#pOk').onclick=async()=>{try{apiCall('/api/ai-feedback',{result:q}).catch(function(){})}catch(e){}const vid=!!(q.sty||q.int||q.fil||q.grade||q.trs.length||q.dropFx.length||q.ramps||q.pop);if(q.audio.length)applyAudioOps(q.audio);if(!vid){hideModal();commit();renderPanel();return}DIR.cust=q;if(q.sty)DIR.sty=q.sty;if(q.int)DIR.int=q.int;if(q.curve){DIR.curve=q.curve;DIR.cv=[...D_CURVES[q.curve]]}hideModal();pause();await dirEdit(false);renderPanel()}}
 function curvePts(){const a=[];for(let k=0;k<=40;k++){const t=k/40;a.push((t*200).toFixed(1)+','+(58-Math.min(3,bez(DIR.cv,t))/3*56).toFixed(1))}return a.join(' ')}
 function dirPanel(){
   const r=DIR.rep,W="style='flex-wrap:wrap'".replace('"',''),ch=(o,cur,k,f)=>Object.keys(o).map(x=>`<button class='btn${cur===x?' on':''}' data-d='${k}' data-v='${x}'>${f(x,o[x])}</button>`).join('');
@@ -3225,7 +3225,7 @@ function html(){var L=R.learn,b=function(k,v,l,on,ex){return"<button class='btn"
  out+="<div class='lab'>Color Wash</div><div class='row wrap'>"+[["","Off"],["#ef4444","Crimson"],["#22d3ee","Cyan"],["#f59e0b","Gold"],["#111827","Dark"]].map(function(x){return b("tint",x[0],x[1],R.tint===x[0])}).join("")+"</div></details>";
  out+="<details class='man-sec'><summary>Lyrics, Hook &amp; Captions</summary><div class='lab' style='margin-top:0'>Top Hook Title</div><input type='text' id='rkQ' placeholder='e.g. Wait for it…' style='width:100%' value='"+E(R.q)+"'><div class='row wrap' style='margin-top:6px'>"+b("keepHook",1,R.keepHook?"Pinned in top bar ✓":"Pin in top bar",R.keepHook)+"</div>";
  out+="<div class='lab'>Ending Reveal Text (optional)</div><input type='text' id='rkEnd' placeholder='e.g. GEAR 5' style='width:100%' value='"+E(R.endTxt)+"'>";
- out+="<div class='lab'>Lyrics / Captions (one line per beat)</div><textarea id='rkScr' placeholder='NOW&#10;LIKE&#10;ME&#10;WITHOUT' style='width:100%;min-height:64px'>"+E(R.scr)+"</textarea>";
+ out+="<div class='lab'>Lyrics / Captions (one line per beat)</div><textarea id='rkScr' placeholder='NOW&#10;LIKE&#10;ME&#10;WITHOUT' style='width:100%;min-height:64px'>"+E(R.scr)+"</textarea><div class='row' style='margin-top:6px'><button class='btn mini' data-rk='aicap'>AI write captions</button></div>";
  out+="<div class='lab'>Lyrics Style</div><div class='row wrap'>"+Object.keys(LYRIC_MODES).map(function(k){return b("lstyle",k,LYRIC_MODES[k],R.lyricStyle===k)}).join("")+"</div></details>";
  out+="<div class='row' style='margin-top:10px'><button class='btn go' data-rk='make'>Make reel</button><button class='btn' data-rk='remix'>Remix</button><button class='btn' data-rk='clear'>Remove reel</button></div>";
  if(typeof S!=="undefined"&&S.aspect!=="9:16")out+="<div class='lab note'>Reels are usually vertical. <button class='btn mini' data-rk='vert:1'>Switch to 9:16</button></div>";
@@ -7676,7 +7676,7 @@ setTimeout(function(){try{applyBeat()}catch(e){}},1500);
 (function(){
 /* the AI request box falls back to Gemini on the server when Claude is not available */
 if(typeof claude==='undefined'){window.claude={use:async function(n){if(n!=='sample')return null;
- return{json:async function(prompt){var j=await apiCall('/api/ai-json',{prompt:String(prompt)});delete j.remaining;return j}}}}}
+ return{json:async function(prompt){var k=String(prompt),c=(window.__aiC=window.__aiC||{});if(c[k])return JSON.parse(c[k]);var j=await apiCall('/api/ai-json',{prompt:k});delete j.remaining;window.__aiModel=j.model;delete j.model;c[k]=JSON.stringify(j);return j}}}}}
 
 /* ---------- Director: more checks and one-tap fixes ---------- */
 function stat(){var L=layout(),stc=[],mv=0;L.forEach(function(o,i){var c=o.c;if(c.kf&&c.kf.length>=2)mv++;if(clipLen(c)>=1.5&&!(c.kf&&c.kf.length)&&!c.rg&&!(c.hold>0))stc.push({o:o,i:i})});return{L:L,stc:stc,mv:mv}}
@@ -7766,5 +7766,16 @@ html:not([data-ui=pc]) .kbbtn{display:none!important}
 /* fade the edges of side-scrolling rows inside tool panels so it is clear there is more */
 (function(){function f(){var b=document.getElementById('pBody');if(!b)return;b.querySelectorAll('*').forEach(function(e){if(e.children.length<2)return;var o=getComputedStyle(e).overflowX;if(o!=='auto'&&o!=='scroll'){e.classList.remove('hfadeL','hfadeR');return}var over=e.scrollWidth>e.clientWidth+4;e.classList.toggle('hfadeR',over&&e.scrollLeft<e.scrollWidth-e.clientWidth-4);e.classList.toggle('hfadeL',over&&e.scrollLeft>4);if(!e.dataset.hf){e.dataset.hf=1;e.addEventListener('scroll',f,{passive:true})}})}
 setInterval(f,700);document.addEventListener('click',function(){setTimeout(f,120)},true)})();
+</script>
+<script>
+/* AI captions for Reel Maker: short request to the server (DeepSeek/Nemotron), small output to save tokens */
+document.addEventListener('click',async function(e){var b=e.target.closest&&e.target.closest("[data-rk='aicap']");if(!b)return;e.stopImmediatePropagation();e.preventDefault();
+ var ta=document.getElementById('rkScr');if(!ta)return;var topic=(ta.value||'').split('\n')[0].trim()||'a hype car edit',n=Math.max(4,Math.min(16,(typeof AUD!=='undefined'&&AUD&&AUD.drops?AUD.drops.length*2:8)));
+ b.disabled=true;var old=b.textContent;b.textContent='Writing...';
+ try{var j=await apiCall('/api/ai-json',{prompt:'Write '+n+' very short punchy caption words or phrases (1-3 words, ALL CAPS) for a beat-synced reel about: '+topic+'. JSON only: {"lines":["..."]}'});
+  var L=(j.lines||[]).map(function(x){return String(x).toUpperCase().slice(0,24)}).filter(Boolean).slice(0,n);
+  if(L.length){ta.value=L.join('\n');ta.dispatchEvent(new Event('input',{bubbles:true}));ta.dispatchEvent(new Event('change',{bubbles:true}));if(typeof toast==='function')toast('Captions written by '+String(j.model||'AI').split('/').pop())}else if(typeof toast==='function')toast('AI sent no captions. Try again');
+ }catch(err){if(typeof toast==='function')toast(err&&err.message?err.message:'AI could not run')}
+ b.disabled=false;b.textContent=old},true);
 </script>
 </body></html>
