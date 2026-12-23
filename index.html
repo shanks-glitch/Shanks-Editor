@@ -130,6 +130,14 @@ input[type=text]{background:var(--track);border:1px solid var(--line);color:var(
 .aiin{width:100%;background:var(--track);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px;font:inherit;-webkit-user-select:text;user-select:text;resize:vertical}
 .sp{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;color:inherit;padding:8px 0;border-bottom:1px solid var(--line)}.sp.on{background:rgba(28,207,228,.08)}.sp img,.sp i{width:44px;height:44px;border-radius:6px;background:#222;flex:none;object-fit:cover}.sp span{display:flex;flex-direction:column;min-width:0}.sp b{font-weight:600}.sp small{opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
+<style id="capcutHandles">
+.clip.sel{border:2px solid #fff!important;box-shadow:none!important;overflow:visible!important}
+.clip .h{width:22px!important;background:#fff!important;z-index:5}
+.clip .hl{left:-2px!important;border-radius:7px 0 0 7px!important}
+.clip .hr{right:-2px!important;border-radius:0 7px 7px 0!important}
+.clip .h::before{content:"";position:absolute;top:-10px;bottom:-10px;left:-10px;right:-10px}
+.clip .h svg{width:8px;height:18px}
+</style>
 </head><body>
 
 <div id="app">
@@ -202,7 +210,7 @@ const once=(el,ev,ms=4000)=>new Promise(r=>{let d=0;const f=()=>{if(!d){d=1;r()}
 /* ---------- state ---------- */
 const SRC={};const AUDS={};let XS=[];           // source media by id (not in history)
 let AUD=null;           // loaded song + analysis (not in history)
-const mkS=()=>({clips:[],texts:[],stickers:[],aspect:'16:9',bg:{t:'color',c:'#000000'},fit:'fit',adj:{br:0,co:0,sa:0,wa:0,bl:0,vi:0},fil:'none',audIn:0,audOn:true,snap:true,vol:100,vidVol:100,fi:0,fo:0,tracks:[],ovs:[],sync:{off:0,str:100,tempo:1},bfix:{add:[],del:[]},caps:[],capStyle:'social'});
+const mkS=()=>({clips:[],texts:[],stickers:[],aspect:'16:9',bg:{t:'color',c:'#000000'},fit:'fit',adj:{br:0,co:0,sa:0,wa:0,bl:0,vi:0,rs:0},fil:'none',audIn:0,audOn:true,snap:true,vol:100,vidVol:100,fi:0,fo:0,tracks:[],ovs:[],sync:{off:0,str:100,tempo:1},bfix:{add:[],del:[]},caps:[],capStyle:'social'});
 let S=mkS(), RES=720, T=0, PLAYING=false, SEL=null; // SEL={k:'clip'|'text'|'sticker',id}
 let HIST=[],HI=-1;
 function commit(){const j=JSON.stringify(S);if(HIST[HI]===j)return;HIST=HIST.slice(0,HI+1);HIST.push(j);if(HIST.length>80)HIST.shift();HI=HIST.length-1;refreshAll();autosave()}
@@ -391,6 +399,7 @@ function paintFrame(s,o){const W=RW,H=RH,sw=s.w,sh=s.h,F=(()=>{const a=adjFilter
   cx.filter=HAS_FILTER?(f||'none'):'none';
   if(o.glow>0){cx.shadowColor=o.glowColor||'#ffffff';cx.shadowBlur=o.glow*(W/720)}
   const img=o.cut&&o.cut.m?cutSrc(s,o.cut):s.el;
+  const rsk=(S.adj.rs||0)/100*.15;if(rsk){const z=1+Math.abs(rsk)*dh/dw;cx.scale(z,z);cx.transform(1,0,rsk,1,0,0)}
   if(o.pt||o.yw)drawPersp(img,-dw/2,-dh/2,dw,dh,o.pt||0,o.yw||0);else cx.drawImage(img,-dw/2,-dh/2,dw,dh);
   if(o.rgb>0){const rg=o.rgb*(W/720);cx.save();cx.shadowBlur=0;cx.globalCompositeOperation='lighter';cx.globalAlpha=alpha*.28;cx.drawImage(img,-dw/2-rg,-dh/2,dw,dh);cx.drawImage(img,-dw/2+rg,-dh/2,dw,dh);cx.restore()}
   if(o.tint&&o.tintAmt>0){cx.save();cx.shadowBlur=0;cx.globalCompositeOperation='multiply';cx.globalAlpha=clamp(o.tintAmt/100,0,1);cx.fillStyle=o.tint;cx.fillRect(-dw/2,-dh/2,dw,dh);cx.restore()}
@@ -654,7 +663,7 @@ function renderPanel(){
   if(TOOL==='text')h+=capPanel();
   if(TOOL==='text'&&selItem('text'))h+=fontPanel(selItem('text'));
   if(TOOL==='filters')h=`<div class="row">${Object.keys(FIL).map(k=>`<button class="fil${S.fil===k?' on':''}" data-act="fil" data-v="${k}"><div style="filter:${FIL[k]||'none'}"></div>${k==='bw'?'B&amp;W':k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>`+(HAS_FILTER?'':'<div class="lab">Filters need Chrome, Edge or Firefox.</div>');
-  if(TOOL==='adjust'){const a=S.adj;h=sl('br','Brightness',a.br,-100,100)+sl('co','Contrast',a.co,-100,100)+sl('sa','Saturation',a.sa,-100,100)+sl('wa','Warmth',a.wa,-100,100)+sl('bl','Blur',a.bl,0,100)+sl('vi','Vignette',a.vi,0,100)+`<div class="row" style="margin-top:6px"><button class="btn" data-act="adjreset">Reset all</button></div>`}
+  if(TOOL==='adjust'){const a=S.adj;h=sl('br','Brightness',a.br,-100,100)+sl('co','Contrast',a.co,-100,100)+sl('sa','Saturation',a.sa,-100,100)+sl('wa','Warmth',a.wa,-100,100)+sl('bl','Blur',a.bl,0,100)+sl('vi','Vignette',a.vi,0,100)+sl('rs','Rolling shutter fix',a.rs||0,-100,100)+`<div class="row" style="margin-top:6px"><button class="btn" data-act="adjreset">Reset all</button></div>`}
   if(TOOL==='stickers'){const it=selItem('sticker');h=`<div class="row" style="margin-bottom:6px">${Object.keys(EMO).map(k=>`<button class="btn${k===STK?' on':''}" data-act="stk" data-v="${k}">${k}</button>`).join('')}</div><div class="row">${EMO[STK].map(e=>`<button class="emo" data-act="addstk" data-v="${e}">${e}</button>`).join('')}</div>`;
     if(it)h+=`${sl('ssize','Size',it.size*100,6,50)}<div class="row"><button class="btn" data-act="starthere">Start here</button><button class="btn" data-act="endhere">End here</button><button class="btn" data-act="delitem">${ic('trash',18)}Delete</button></div>`;else h+=`<div class="lab">Tap to add at the playhead, then drag it on the preview.</div>`}
   if(TOOL==='aspect')h=`<div class="row">${ASP.map(([r,l])=>{const [a,b]=r.split(':').map(Number),k=22/Math.max(a,b);return `<button class="ar${S.aspect===r?' on':''}" data-act="asp" data-v="${r}"><i style="width:${a*k}px;height:${b*k}px"></i><span>${r}</span><span style="font-size:9px;opacity:.7;margin-top:-4px">${l}</span></button>`}).join('')}</div>`;
@@ -860,7 +869,7 @@ case 'cb-plan':cbPlan(TPL_RES[+v]);break;
   case 'starthere':case 'endhere':{const it=selItem('text')||selItem('sticker');if(!it)break;if(a==='starthere')it.start=Math.min(T,it.end-.3);else it.end=Math.max(T,it.start+.3);commit();break}
   case 'delitem':{if(!SEL)break;if(SEL.k==='text')S.texts=S.texts.filter(x=>x.id!==SEL.id);else if(SEL.k==='ov')S.ovs=S.ovs.filter(x=>x.id!==SEL.id);else S.stickers=S.stickers.filter(x=>x.id!==SEL.id);SEL=null;commit();break}
   case 'fil':S.fil=v;commit();break;
-  case 'adjreset':S.adj={br:0,co:0,sa:0,wa:0,bl:0,vi:0};commit();break;
+  case 'adjreset':S.adj={br:0,co:0,sa:0,wa:0,bl:0,vi:0,rs:0};commit();break;
   case 'stk':STK=v;renderPanel();break;
   case 'addstk':{if(!total()){toast('Add a video first');break}const s={id:nid(),e:v,x:.5,y:.45,size:.18,...addAt()};S.stickers.push(s);SEL={k:'sticker',id:s.id};commit();break}
   case 'asp':S.aspect=v;commit();break;
@@ -1079,7 +1088,7 @@ $('#pBody').addEventListener('change',e=>{const el=e.target;if(TOOL!=='mix'||!el
 /* ---------- AI Director: auto edit, rate, improve ---------- */
 const DIR={int:'balanced',sty:'music',curve:'punch',cv:[1.2,.25,.25,2.2],cust:null,prompt:'',v:0,rep:null,log:[]};
 const D_INT={subtle:{every:4,intensity:.6,str:40,flash:false},balanced:{every:2,intensity:1,str:65,flash:true},aggressive:{every:1,intensity:1.6,str:90,flash:true}};
-const D_STY={music:{n:'Music video',tr:['cross','zoom','swipe','whip','zblur','blur','glitch','spin'],m:1},cine:{n:'Cinematic',tr:['cross','blur','zoom'],m:2,fil:'cool'},vel:{n:'Velocity',tr:['whip','zblur','spin','zoom'],m:1,ramp:1},game:{n:'Gaming',tr:['glitch','zoom','whip'],m:.5,fil:'vivid'},anime:{n:'Anime',tr:['whip','spin','zblur'],m:1,fil:'vivid'}};
+const D_STY={colorsplit:{n:'Colour split reveal',tr:['white','flash','blur','zoom'],m:1},carfly:{n:'Car fly-through',tr:['whip','zblur','spin','blur'],m:1,fil:'cool',ramp:1},luxury:{n:'Luxury car ad',tr:['blur','whip','cross'],m:2,fil:'warm',ramp:1},recap:{n:'Travel recap',tr:['cross','fade','zoom'],m:2,fil:'cool'},carshow:{n:'Car show hype',tr:['swipe','slide','flash','zoom'],m:.5,fil:'vivid'},music:{n:'Music video',tr:['cross','zoom','swipe','whip','zblur','blur','glitch','spin'],m:1},cine:{n:'Cinematic',tr:['cross','blur','zoom'],m:2,fil:'cool'},vel:{n:'Velocity',tr:['whip','zblur','spin','zoom'],m:1,ramp:1},game:{n:'Gaming',tr:['glitch','zoom','whip'],m:.5,fil:'vivid'},anime:{n:'Anime',tr:['whip','spin','zblur'],m:1,fil:'vivid'}};
 const D_CURVES={punch:[1.2,.25,.25,2.2],ease:[1,.3,.3,1],build:[.4,.5,1.4,2.4]};
 const dtf=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0');
 const bez=(y,t)=>{const u=1-t;return u*u*u*y[0]+3*u*u*t*y[1]+3*u*t*t*y[2]+t*t*t*y[3]};
@@ -1153,7 +1162,7 @@ function cleanPlan(p){p=p||{};const o=D_OPEN(),q={},pk=(v,a)=>a.includes(v)?v:nu
   if(p.grade&&typeof p.grade==='object'){q.grade={br:n(p.grade.br,30),co:n(p.grade.co,30),sa:n(p.grade.sa,30),vi:Math.max(0,n(p.grade.vi,40))};if(!q.grade.vi)delete q.grade.vi}
   q.trs=ls(p.transitions).slice(0,6);q.dropFx=ls(p.dropFx).slice(0,4);q.pop=!!p.dropPop;q.audio=cleanAudio(p.audio);q.sum=String(p.summary||'').slice(0,200);return q}
 function kwPlan(t){t=t.toLowerCase();const h=(...w)=>w.some(x=>t.includes(x)),p={transitions:[],dropFx:[]};
-  p.style=h('anime')?'anime':h('cinematic','film')?'cine':h('velocity','speed ramp')?'vel':h('gaming','game')?'game':h('music video')?'music':null;
+  p.style=h('colour split','color split')?'colorsplit':h('fly through','fly-through','fpv')?'carfly':h('luxury','car ad')?'luxury':h('travel','recap')?'recap':h('car show','car meet')?'carshow':h('anime')?'anime':h('cinematic','film')?'cine':h('velocity','speed ramp')?'vel':h('gaming','game')?'game':h('music video')?'music':null;
   p.intensity=h('aggressive','intense','fast','hard')?'aggressive':h('subtle','calm','slow','gentle')?'subtle':h('balanced')?'balanced':null;
   if(h('velocity','ramp','slow motion','slow-mo'))p.ramps=true;if(h('smooth transition','smooth cut','smooth blur'))p.transitions=['cross','blur','zblur'];
   for(const k of ['flash','shake','zoom','glitch'])if(h(k))p.dropFx.push(k);if(p.dropFx.length&&h('drop','hit','impact'))p.dropPop=true;
@@ -1267,8 +1276,13 @@ function showKeys(){const rows=Object.keys(KLAB).map(a=>`<div class='sp' style='
     const k=norm(ev),a=b.dataset.ka;if(ev.key==='Escape'){showKeys();return}if(KFIXED.includes(k)){toast('That key is fixed');showKeys();return}
     const o=Object.keys(KM).find(x=>x!==a&&KM[x]===k);if(o){toast('Already used by: '+KLAB[o]);showKeys();return}KM[a]=k;try{localStorage.setItem('shanks_keys',JSON.stringify(KM))}catch(err){}showKeys()};document.addEventListener('keydown',h,true)})}
 const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},LSS=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){toast('Storage is full. Could not save');return false}};
-const VFX=[{n:'Punch zoom',anim:{type:'pop',dur:.3}},{n:'Flash hit',tr:{type:'flash',dur:.2,int:90}},{n:'Glitch hit',tr:{type:'glitch',dur:.25,int:90}},{n:'Shake hit',tr:{type:'shake',dur:.25,int:90}}];
-function applyPre(p,c){if('tr' in p)c.tr=p.tr?{...TRDEF,...p.tr}:null;if('anim' in p)c.anim=p.anim?{...p.anim}:null;if('fx' in p)c.fx=p.fx?JSON.parse(JSON.stringify(p.fx)):null}
+const VFX=[{n:'Punch zoom',anim:{type:'pop',dur:.3}},{n:'Flash hit',tr:{type:'flash',dur:.2,int:90}},{n:'Glitch hit',tr:{type:'glitch',dur:.25,int:90}},{n:'Shake hit',tr:{type:'shake',dur:.25,int:90}},
+{n:'Colour split reveal',tr:{type:'white',dur:.3,int:90},anim:{type:'zoom',dur:.4}},
+{n:'Car fly-through',tr:{type:'whip',dur:.25,int:90},anim:null,fil:'cool'},
+{n:'Luxury car ad',tr:{type:'blur',dur:.5,int:60},anim:{type:'fade',dur:.4},fil:'warm'},
+{n:'Travel recap',tr:{type:'cross',dur:.5,int:70},anim:{type:'fade',dur:.4},fil:'cool'},
+{n:'Car show hype',tr:{type:'swipe',dur:.2,int:90},anim:{type:'pop',dur:.3},fil:'vivid'}];
+function applyPre(p,c){if(p.fil)S.fil=p.fil;if('tr' in p)c.tr=p.tr?{...TRDEF,...p.tr}:null;if('anim' in p)c.anim=p.anim?{...p.anim}:null;if('fx' in p)c.fx=p.fx?JSON.parse(JSON.stringify(p.fx)):null}
 function presetsPanel(){const o=tgt(),c=o&&o.c,ps=LS('shanks_presets',[]),tp=LS('shanks_templates',[]),rc=LS('shanks_recent',[]),ib="style='width:100%;box-sizing:border-box;background:transparent;color:inherit;border:1px solid #444;border-radius:10px;padding:10px;font:inherit'";
   let h=`<div class='lab' style='margin-top:0'>Selected clip: ${c?(c._off?'effects are turned off':'ready'):'none. Tap a clip first.'}</div><div class='lab'>Instant VFX on the selected clip</div><div class='row' style='flex-wrap:wrap'>${VFX.map((v,i)=>`<button class='btn' data-p='vfx' data-i='${i}'>${v.n}</button>`).join('')}</div>`;
   h+=`<div class='lab'>Save this clip look (transition, effect, animation)</div><input id='prName' placeholder='Preset name' ${ib}><div class='row' style='flex-wrap:wrap'><button class='btn go' data-p='save'>Save preset</button><button class='btn' data-p='toggle'>${c&&c._off?'Turn effects on':'Turn effects off'}</button></div>`;
@@ -1732,8 +1746,13 @@ function edSub(c,name){
 
 /* ---------- AI templates ---------- */
 let AI_PROMPT='',AI_STYLE=null,TPL_RES=[],TPL_POOL=[],LIB_CAT='All',PREV_KEEP=null,PREV_TMR=0;
-const STYLE_CATS=['Anime','Phonk','Velocity','Cinematic','Gaming','Aesthetic','Music Video'];
+const STYLE_CATS=['Colour Split Reveal','Car Fly Through','Luxury Car Ad','Travel Recap','Car Show Hype','Anime','Phonk','Velocity','Cinematic','Gaming','Aesthetic','Music Video'];
 const PRESET={
+ coloursplitreveal:{cut:2,tr:['white','flash','blur','zoom'],fil:'none',speeds:[1],mb:0,anim:'zoom',text:null},
+ carflythrough:{cut:2,tr:['whip','zblur','spin','blur'],fil:'cool',speeds:[2,.5],mb:8,anim:'none',text:null},
+ luxurycarad:{cut:4,tr:['blur','whip','cross'],fil:'warm',speeds:[1,.5],mb:4,anim:'fade',text:null},
+ travelrecap:{cut:4,tr:['cross','fade','zoom'],fil:'cool',speeds:[1],mb:0,anim:'fade',text:'title'},
+ carshowhype:{cut:1,tr:['swipe','slide','flash','zoom'],fil:'vivid',speeds:[1,2],mb:4,anim:'pop',text:null},
  anime:{cut:2,tr:['swipe','iris','zblur','flash'],fil:'vivid',speeds:[1],mb:0,anim:'zoom',text:'title'},
  phonk:{cut:1,tr:['flash','glitch','shake'],fil:'noir',speeds:[1,.5],mb:0,anim:'pop',text:'drop'},
  velocity:{cut:1,tr:['whip','zoom','slide'],fil:'none',speeds:[2,1],mb:8,anim:'none',text:null},
@@ -1744,7 +1763,7 @@ const PRESET={
  smooth:{cut:4,tr:['cross','blur'],fil:'none',speeds:[1],mb:0,anim:'fade',text:null},
  aggressive:{cut:1,tr:['flash','glitch','shake','zoom'],fil:'bw',speeds:[1,2],mb:4,anim:'pop',text:'drop'},
  minimal:{cut:4,tr:['cross'],fil:'none',speeds:[1],mb:0,anim:'none',text:null}};
-const WORDS={anime:['anime'],phonk:['phonk'],velocity:['velocity','speed'],cinematic:['cinematic','film'],gaming:['gaming','game'],aesthetic:['aesthetic','dreamy','soft'],musicvideo:['music video','musicvideo'],smooth:['smooth'],aggressive:['aggressive','intense','hard'],minimal:['minimal','clean']};
+const WORDS={coloursplitreveal:['colour split','color split'],carflythrough:['fly through','fly-through','fpv'],luxurycarad:['luxury','car ad','commercial'],travelrecap:['travel','recap'],carshowhype:['car show','car meet'],anime:['anime'],phonk:['phonk'],velocity:['velocity','speed'],cinematic:['cinematic','film'],gaming:['gaming','game'],aesthetic:['aesthetic','dreamy','soft'],musicvideo:['music video','musicvideo'],smooth:['smooth'],aggressive:['aggressive','intense','hard'],minimal:['minimal','clean']};
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 function parsePrompt(t){const s=(t||'').toLowerCase();return{styles:Object.keys(WORDS).filter(k=>WORDS[k].some(w=>s.includes(w))),dark:/dark/.test(s),flash:/flash/.test(s),shake:/shake/.test(s),velocity:/velocity|speed|ramp/.test(s)}}
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -6223,7 +6242,7 @@ mkRz($('#tl'),'h','Resize timeline',0,(e,d)=>{const top=$('#tl').getBoundingClie
   const want=e?dockTop-e.clientY:cur-d;SZ.t=Math.round(clampN(want-grow(),130,Math.max(160,innerHeight-330)))},()=>{delete SZ.t},16);
 
 /* ---------- 2. tool categories ---------- */
-const CATS=[['basic','Basic',['edit','text','stickers','aspect','bg','ovl','adjl','tlpro','proj']],['audio','Audio',['audio','beat']],['fx','Effects',['fx','efx','color','filters','adjust','trans','cutout','nudge','boost']],['ai','AI',['ai','reel','train']]];
+const CATS=[['basic','Basic',['edit','text','stickers','aspect','bg','ovl','adjl','tlpro','proj','wm']],['audio','Audio',['audio','beat']],['fx','Effects',['fx','efx','color','filters','adjust','trans','cutout','nudge','boost','ramp','anim']],['ai','AI',['ai','reel','train']]];
 const st=document.createElement('style');st.textContent=CATS.map(([k,,ids])=>`#dock[data-cat=${k}] .tools .tool:not(:is(${ids.map(i=>`[data-tool=${i}]`).join(',')})){display:none!important}`).join('\n');document.head.append(st);
 const tabs=document.createElement('div');tabs.className='ctabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Tool categories');
 const all=[['all','All'],...CATS.map(([k,l])=>[k,l])];
