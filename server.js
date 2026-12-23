@@ -10,10 +10,9 @@ const KEY = process.env.GEMINI_API_KEY, PORT = process.env.PORT || 3000;
 const ORIGIN = process.env.FRONTEND_ORIGIN || '*';
 const DAILY_CAP = +process.env.DAILY_CAP || 150;
 const OR_KEY = process.env.OPENROUTER_API_KEY;
-const OR_MODELS = [ // tried in parallel; the first one in this list that returns valid JSON wins
-  process.env.OR_MODEL_DEEPSEEK || 'deepseek/deepseek-v4-pro-0813',
-  process.env.OR_MODEL_NEMOTRON || 'nvidia/nemotron-3.5-lightning',
-];
+// Free chat models, tried in order until one returns valid JSON (saves tokens: one call per request unless one fails)
+const OR_MODELS = (process.env.OR_MODELS || 'nvidia/nemotron-3.5-super-vl:free,google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free').split(',').map(x => x.trim()).filter(Boolean);
+const OR_DECISION = process.env.OR_DECISION_MODEL || 'nvidia/nemotron-3.5-decision-8b:free'; // fast yes/no classifier, runs before the chat model
 if (!KEY && !OR_KEY) { console.error('Set GEMINI_API_KEY and/or OPENROUTER_API_KEY'); process.exit(1); }
 
 const TEXT_MODEL = 'gemini-3.5-flash-lite';
@@ -34,27 +33,68 @@ async function gemini(model, body, ms = 90000) {
 }
 // ---- OpenRouter (DeepSeek + Nemotron) ----
 const learned = []; // good examples the editor reported; used as few-shot hints (kept in memory, lost on restart)
-async function openrouter(model, system, prompt, ms = 90000) {
-  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + OR_KEY, 'X-Title': 'Shanks Editor' },
-    body: JSON.stringify({ model, temperature: .3, max_tokens: 2000, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }),
-    signal: AbortSignal.timeout(ms),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new HttpError(r.status, (j.error && j.error.message) || 'OpenRouter said ' + r.status);
+async function openrouter(model, system, prompt, ms = 60000) {
+  const call = async withReasoning => {
+    const body = { model, temperature: .3, max_tokens: 1500, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] };
+    if (withReasoning) body.reasoning = { enabled: false };
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + OR_KEY, 'X-Title': 'Shanks Editor' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(ms),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new HttpError(r.status, (j.error && j.error.message) || 'OpenRouter said ' + r.status);
+    return j;
+  };
+  let j; try { j = await call(true); } catch (e) { if (e.status === 400) j = await call(false); else throw e; }
   const txt = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
   const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
   if (a < 0 || b < a) throw new HttpError(502, model + ' returned no JSON');
   return { model, data: JSON.parse(txt.slice(a, b + 1)) };
 }
-async function askBoth(prompt, extra) {
+let decisionLogged = false;
+const yn = v => {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string' && /^(true|yes|false|no)$/i.test(v)) return /^(true|yes)$/i.test(v);
+  if (v && typeof v === 'object') {
+    for (const k of ['answer', 'value', 'result', 'choice', 'label', 'decision', 'prediction']) { const r = yn(v[k]); if (r !== null && v[k] !== undefined) return r; }
+    for (const k of ['probability', 'p_true', 'probability_true', 'yes', 'true']) if (typeof v[k] === 'number') return v[k] >= .5;
+    if (v.probabilities && typeof v.probabilities.true === 'number') return v.probabilities.true >= .5;
+  }
+  return null;
+};
+async function decide(text) { // Nemotron Decision 8B: cheap yes/no reading of the request, passed to the chat model as a hint
+  if (!OR_DECISION || !text) return '';
+  try {
+    const q = (i, t, f) => ({ type: 'noul', instructions: i, criteria: { true: t, false: f } });
+    const r = await fetch('https://openrouter.ai/api/v1/decisions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + OR_KEY },
+      body: JSON.stringify({ model: OR_DECISION, state: text.slice(0, 500), questions: {
+        aggressive: q('Does the request ask for a fast, hard, intense edit?', 'Fast, hard, aggressive, hype, phonk or intense', 'Calm, smooth, slow, gentle or cinematic'),
+        drop_effects: q('Does the request want visual effects on the beat drops?', 'Mentions flash, shake, zoom, glitch or impact on drops or hits', 'No effects on drops mentioned'),
+        speed_ramps: q('Does the request want slow motion or speed ramps?', 'Mentions velocity, slow motion, slow-mo, ramps or speed changes', 'No speed changes mentioned'),
+      } }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!decisionLogged) { decisionLogged = true; console.log('decision sample (' + r.status + '):', JSON.stringify(j).slice(0, 600)); }
+    if (!r.ok) return '';
+    const root = j.decisions || j.results || j.answers || j, out = [];
+    for (const k of ['aggressive', 'drop_effects', 'speed_ramps']) { const v = yn(root[k]); if (v !== null) out.push(k + '=' + (v ? 'yes' : 'no')); }
+    return out.length ? ' A fast classifier read the request: ' + out.join(', ') + '. Trust it unless the request clearly says otherwise.' : '';
+  } catch (e) { return ''; }
+}
+async function askChain(prompt, extra) {
   let system = 'You are the AI director inside a mobile beat-synced video editor for car and edit reels. You understand edit slang (phonk, hype, velocity, drop, whip, flash). Be decisive: infer missing details from the mood of the request and never return an empty object. Reply with a single JSON object only, no other text.';
+  const k = prompt.lastIndexOf('Request: ');
+  if (k >= 0) system += await decide(prompt.slice(k + 9));
   const ex = (Array.isArray(extra) ? extra : []).concat(learned).slice(-8).map(e => String(JSON.stringify(e)).slice(0, 600));
   if (ex.length) system += ' Past results the user approved (match their taste): ' + ex.join(' | ');
-  const res = await Promise.allSettled(OR_MODELS.map(m => openrouter(m, system, prompt)));
-  const ok = res.find(x => x.status === 'fulfilled');
-  if (!ok) throw (res[0].reason instanceof HttpError ? res[0].reason : new HttpError(502, 'AI models failed'));
-  return Object.assign({}, ok.value.data, { model: ok.value.model });
+  let last;
+  for (const m of OR_MODELS) {
+    try { const r = await openrouter(m, system, prompt); return Object.assign({}, r.data, { model: r.model }); }
+    catch (e) { last = e; console.log('model failed:', m, e.status || '', String(e.message).slice(0, 120)); }
+  }
+  throw last instanceof HttpError ? last : new HttpError(502, 'AI models failed');
 }
 
 const partsOf = j => (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
@@ -95,7 +135,7 @@ const routes = {
   },
   async '/api/ai-json'({ prompt, examples }, remaining) {
     prompt = String(prompt || ''); if (!prompt || prompt.length > 20000) throw new HttpError(400, 'Bad prompt');
-    if (OR_KEY) { const o = await askBoth(prompt, examples); o.remaining = remaining; return o; }
+    if (OR_KEY) { const o = await askChain(prompt, examples); o.remaining = remaining; return o; }
     const out = parseJson(await gemini(TEXT_MODEL, {
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: .3, maxOutputTokens: 700 },
@@ -115,7 +155,7 @@ const FRONT = path.join(__dirname, '..', 'frontend'), TYPES = { '.html': 'text/h
 http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
-  if (url === '/api/health') return sendJson(res, 200, { version: 'openrouter-v3', openrouter: !!OR_KEY, gemini: !!KEY, models: OR_MODELS });
+  if (url === '/api/health') return sendJson(res, 200, { version: 'openrouter-v3', openrouter: !!OR_KEY, gemini: !!KEY, models: OR_MODELS, decision: OR_DECISION });
   if (routes[url]) {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'Use POST' });
     try {
@@ -135,4 +175,4 @@ http.createServer(async (req, res) => {
   const fp = path.join(FRONT, f);
   if (!TYPES[path.extname(fp)] || !fs.existsSync(fp)) { res.writeHead(404); return res.end('Not found'); }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(fp)] }); fs.createReadStream(fp).pipe(res);
-}).listen(PORT, () => console.log('http://localhost:' + PORT + ' | server openrouter-v3 | OpenRouter key ' + (OR_KEY ? 'FOUND' : 'MISSING') + ' | models: ' + OR_MODELS.join(', ')));
+}).listen(PORT, () => console.log('http://localhost:' + PORT + ' | server openrouter-v3 | OpenRouter key ' + (OR_KEY ? 'FOUND' : 'MISSING') + ' | models: ' + OR_MODELS.join(', ') + ' | decision: ' + OR_DECISION));
