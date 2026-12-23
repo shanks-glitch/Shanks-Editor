@@ -1,0 +1,101 @@
+// Backend for the Shanks editor. Holds the Gemini key and does ALL Gemini work.
+// The frontend only calls /api/voice, /api/song-analysis, /api/ai-json.
+const http = require('http'), fs = require('fs'), path = require('path');
+
+for (const l of (fs.existsSync(path.join(__dirname, '.env')) ? fs.readFileSync(path.join(__dirname, '.env'), 'utf8') : '').split('\n')) {
+  const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+  if (m && !(m[1] in process.env)) process.env[m[1]] = m[2];
+}
+const KEY = process.env.GEMINI_API_KEY, PORT = process.env.PORT || 3000;
+const ORIGIN = process.env.FRONTEND_ORIGIN || '*';
+const DAILY_CAP = +process.env.DAILY_CAP || 150;
+if (!KEY) { console.error('GEMINI_API_KEY missing in backend/.env'); process.exit(1); }
+
+const TEXT_MODEL = 'gemini-3.5-flash-lite';
+const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+const SONG_PROMPT = 'Listen to this music. Reply with JSON only: {"sections":[{"start":seconds,"end":seconds,"label":"intro|verse|build|drop|breakdown|outro"}],"drops":[seconds],"energy":"low|medium|high"}. Times are seconds from the start of this clip. Mark each place where the beat drops or the energy jumps.';
+
+class HttpError extends Error { constructor(s, m) { super(m); this.status = s; } }
+
+async function gemini(model, body, ms = 90000) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(ms),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(r.status, (j.error && j.error.message) || 'Gemini said ' + r.status);
+  return j;
+}
+const partsOf = j => (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+const parseJson = j => JSON.parse(partsOf(j).map(p => p.text || '').join('').replace(/```json|```/g, '').trim());
+
+// routes return either a JSON-able object, or {__blob: Buffer, __type: 'audio/wav'} for raw bytes
+const routes = {
+  async '/api/voice'({ text, style, voice, model }) {
+    text = String(text || '').trim(); if (!text || text.length > 5000) throw new HttpError(400, 'Type the words to speak first');
+    if (!TTS_MODELS.includes(model)) model = TTS_MODELS[0];
+    const vn = String(voice || 'Kore').replace(/[^A-Za-z]/g, '') || 'Kore', st = String(style || '').trim();
+    const j = await gemini(model, {
+      contents: [{ parts: [{ text: st ? 'Say ' + st + ': ' + text : text }] }],
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vn } } } },
+    });
+    const pt = partsOf(j).find(p => p.inlineData || p.inline_data), d = pt && (pt.inlineData || pt.inline_data);
+    if (!d || !d.data) throw new HttpError(502, 'Gemini returned no audio');
+    // Convert the base64 PCM Gemini returns into a WAV file, same as the old frontend code did.
+    const rate = +((/rate=(\d+)/.exec(d.mimeType || d.mime_type || '') || [])[1]) || 24000;
+    const pcm = Buffer.from(d.data, 'base64');
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVEfmt ', 8);
+    header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
+    header.write('data', 36); header.writeUInt32LE(pcm.length, 40);
+    return { __blob: Buffer.concat([header, pcm]), __type: 'audio/wav' };
+  },
+  async '/api/song-analysis'({ audio }) {
+    if (!audio || typeof audio !== 'string') throw new HttpError(400, 'No audio');
+    return parseJson(await gemini(TEXT_MODEL, {
+      contents: [{ parts: [{ text: SONG_PROMPT }, { inline_data: { mime_type: 'audio/wav', data: audio } }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: .2 },
+    }));
+  },
+  async '/api/ai-json'({ prompt }, remaining) {
+    prompt = String(prompt || ''); if (!prompt || prompt.length > 20000) throw new HttpError(400, 'Bad prompt');
+    const out = parseJson(await gemini(TEXT_MODEL, {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: .3, maxOutputTokens: 700 },
+    }));
+    out.remaining = remaining; return out;
+  },
+};
+
+const used = new Map(); // ip+day -> count
+function bump(ip) {
+  const k = ip + new Date().toISOString().slice(0, 10), n = (used.get(k) || 0) + 1;
+  if (used.size > 5000) used.clear(); used.set(k, n); return n;
+}
+const sendJson = (res, s, o) => { res.writeHead(s, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': ORIGIN }); res.end(JSON.stringify(o)); };
+const FRONT = path.join(__dirname, '..', 'frontend'), TYPES = { '.html': 'text/html', '.js': 'text/javascript' };
+
+http.createServer(async (req, res) => {
+  const url = req.url.split('?')[0];
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
+  if (routes[url]) {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Use POST' });
+    try {
+      const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+      const n = bump(ip);
+      if (n > DAILY_CAP) throw new HttpError(429, `Daily Gemini limit reached (${DAILY_CAP} per day). Try again tomorrow.`);
+      const chunks = []; let size = 0;
+      for await (const c of req) { size += c.length; if (size > 15e6) throw new HttpError(413, 'Too large'); chunks.push(c); }
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      const out = await routes[url](body, DAILY_CAP - n);
+      if (out && out.__blob) { res.writeHead(200, { 'Content-Type': out.__type, 'Access-Control-Allow-Origin': ORIGIN }); res.end(out.__blob); }
+      else sendJson(res, 200, out);
+    } catch (e) { sendJson(res, e.status || 500, { error: e.status ? e.message : 'Server error' }); }
+    return;
+  }
+  const f = url === '/' ? 'index.html' : path.basename(url);
+  const fp = path.join(FRONT, f);
+  if (!TYPES[path.extname(fp)] || !fs.existsSync(fp)) { res.writeHead(404); return res.end('Not found'); }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(fp)] }); fs.createReadStream(fp).pipe(res);
+}).listen(PORT, () => console.log('http://localhost:' + PORT));
