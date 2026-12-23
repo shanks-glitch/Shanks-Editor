@@ -115,6 +115,7 @@ const FRONT = path.join(__dirname, '..', 'frontend'), TYPES = { '.html': 'text/h
 http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
+  if (url === '/api/health') return sendJson(res, 200, { version: 'openrouter-v3', openrouter: !!OR_KEY, gemini: !!KEY, models: OR_MODELS });
   if (routes[url]) {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'Use POST' });
     try {
@@ -134,4 +135,4 @@ http.createServer(async (req, res) => {
   const fp = path.join(FRONT, f);
   if (!TYPES[path.extname(fp)] || !fs.existsSync(fp)) { res.writeHead(404); return res.end('Not found'); }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(fp)] }); fs.createReadStream(fp).pipe(res);
-}).listen(PORT, () => console.log('http://localhost:' + PORT));
+}).listen(PORT, () => console.log('http://localhost:' + PORT + ' | server openrouter-v3 | OpenRouter key ' + (OR_KEY ? 'FOUND' : 'MISSING') + ' | models: ' + OR_MODELS.join(', ')));
