@@ -10,14 +10,14 @@ const KEY = process.env.GEMINI_API_KEY, PORT = process.env.PORT || 3000;
 const ORIGIN = process.env.FRONTEND_ORIGIN || '*';
 const DAILY_CAP = +process.env.DAILY_CAP || 150;
 const OR_KEY = process.env.OPENROUTER_API_KEY;
-// Free chat models, tried in order until one returns valid JSON (saves tokens: one call per request unless one fails)
-const OR_MODELS = (process.env.OR_MODELS || 'nvidia/nemotron-3.5-super-vl:free,google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free').split(',').map(x => x.trim()).filter(Boolean);
+// Free Nemotron/Gemma first, then cheap paid Lightning and DeepSeek as backups; tried in order until one returns valid JSON (saves tokens: one call per request unless one fails)
+const OR_MODELS = (process.env.OR_MODELS || 'nvidia/nemotron-3.5-super-vl:free,google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,nvidia/nemotron-3.5-lightning,deepseek/deepseek-v4-pro-0813').split(',').map(x => x.trim()).filter(Boolean);
 const OR_DECISION = process.env.OR_DECISION_MODEL || 'nvidia/nemotron-3.5-decision-8b:free'; // fast yes/no classifier, runs before the chat model
 if (!KEY && !OR_KEY) { console.error('Set GEMINI_API_KEY and/or OPENROUTER_API_KEY'); process.exit(1); }
 
 const TEXT_MODEL = 'gemini-3.5-flash-lite';
 const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
-const SONG_PROMPT = 'Listen to this music. Reply with JSON only: {"sections":[{"start":seconds,"end":seconds,"label":"intro|verse|build|drop|breakdown|outro"}],"drops":[seconds],"energy":"low|medium|high"}. Times are seconds from the start of this clip. Mark each place where the beat drops or the energy jumps.';
+const SONG_PROMPT = 'Listen to this music. Reply with JSON only: {"sections":[{"start":seconds,"end":seconds,"label":"intro|verse|build|drop|breakdown|outro"}],"drops":[seconds],"energy":"low|medium|high","bpm":number}. Times are seconds from the start of this clip, accurate to 0.1s. Mark each place where the beat drops or the energy jumps (up to 6). bpm is the main tempo you feel when tapping your foot: not half time and not double time.';
 
 class HttpError extends Error { constructor(s, m) { super(m); this.status = s; } }
 
